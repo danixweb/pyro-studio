@@ -291,9 +291,8 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 /* trackpad pentru mutarea artificiei selectate */
 #movePad { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 6; width: 190px; height: 96px;
     border-radius: 14px; border: 1px dashed #64748b; background: rgba(15,23,42,0.78); display: none; touch-action: none;
-    cursor: grab; user-select: none; -webkit-user-select: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+    cursor: grab; user-select: none; -webkit-user-select: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; transition: left .25s ease; }
 #movePad.show { display: flex; }
-#movePad.top { bottom: auto; top: 10px; }
 #movePad.on { border: 1px solid #fbbf24; background: rgba(30,41,59,0.9); cursor: grabbing; }
 #movePad .mp-lbl { font-size: 11px; color: #cbd5e1; text-align: center; padding: 0 8px; pointer-events: none; }
 #movePad .mp-pos { font: 600 11px ui-monospace, monospace; color: #fbbf24; pointer-events: none; }
@@ -435,6 +434,72 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 #fanGroupNote .fan-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 #fanGroupNote .fan-acts .fe { background: #312e81; border-color: #818cf8; color: #e0e7ff; }
 #fanGroupNote .fan-acts .fs { background: #1e293b; border-color: #64748b; color: #e2e8f0; }
+/* chenarul artificiei lansate (vederea scenei reale, la derularea cronologiei) */
+#lcard { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 7; width: min(300px, calc(100% - 16px));
+    display: none; flex-direction: column; gap: 5px; padding: 6px 7px; border-radius: 12px; font-size: 11px; color: #e2e8f0;
+    background: rgba(8,13,28,0.72); border: 1px solid rgba(100,116,139,0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.45); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+#lcard.show { display: flex; }
+#lcard button { font: inherit; color: inherit; cursor: pointer; }
+#lcard select { font-size: 11px; background: rgba(15,23,42,0.9); color: #e2e8f0; border: 1px solid #334155; border-radius: 7px; height: 24px; padding: 0 4px; min-width: 0; }
+#lcard .lc-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+#lcard .lc-chips:empty { display: none; }
+#lcard .lc-chips small { color: #94a3b8; font-size: 10px; margin-left: 2px; }
+#lcard .lc-chip { width: 22px; height: 22px; border-radius: 999px; background: var(--c); border: 2px solid rgba(0,0,0,0.4); font-size: 10px; font-weight: 800;
+    color: #0f172a; text-shadow: 0 0 2px #fff; opacity: 0.6; padding: 0; }
+#lcard .lc-chip.on { opacity: 1; border-color: #fff; box-shadow: 0 0 0 2px #fbbf24, 0 0 8px rgba(255,255,255,0.5); transform: scale(1.1); }
+#lcard .lc-head { display: flex; align-items: center; gap: 6px; }
+#lcard .lc-dot { width: 14px; height: 14px; border-radius: 999px; flex: none; box-shadow: 0 0 8px currentColor; border: 1px solid rgba(255,255,255,0.5); }
+#lcard .lc-ttl { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; cursor: default; }
+#lcard .lc-ttl b { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lcard .lc-ttl small { color: #fbbf24; font: 600 10px ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lcard .lc-ib { width: 24px; height: 24px; flex: none; border-radius: 7px; background: rgba(30,41,59,0.9); border: 1px solid #334155; padding: 0; font-size: 12px; }
+#lcard .lc-ib:active { background: #1d4ed8; }
+#lcard.min .lc-body, #lcard.min .lc-chips small { display: none; }
+#lcard.min #lcMin { transform: rotate(180deg); }
+#lcard.min .lc-ttl { cursor: pointer; }
+#lcard.min { width: auto; max-width: calc(100% - 16px); }
+#lcard.empty .lc-body { display: none; }
+#lcard .lc-body { display: flex; flex-direction: column; gap: 5px; }
+#lcard .lc-row { display: flex; align-items: center; gap: 4px; }
+#lcard .lc-type select { flex: 1; }
+#lcard .lc-cols { gap: 3px; }
+#lcard .lc-c { width: 19px; height: 19px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.25); padding: 0; flex: none; position: relative;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px; background: rgba(30,41,59,0.9); }
+#lcard .lc-c.on { box-shadow: 0 0 0 2px #fbbf24; border-color: #fff; }
+#lcard .lc-cl { font: 700 9px ui-monospace, monospace; color: #94a3b8; min-width: 22px; text-align: center; flex: none; }
+#lcard .lc-cl:empty { display: none; }
+#lcard .lc-pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+#lcard .lc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+#lcard .lc-st { display: flex; align-items: center; gap: 2px; background: rgba(15,23,42,0.85); border: 1px solid #334155; border-radius: 8px; height: 26px; padding: 0 2px 0 5px; }
+#lcard .lc-st span { width: 16px; text-align: center; flex: none; }
+#lcard .lc-st b { flex: 1; text-align: center; font: 700 11px ui-monospace, monospace; white-space: nowrap; }
+#lcard .lc-st button { width: 22px; height: 20px; border-radius: 6px; background: #1e293b; border: 0; padding: 0; font-size: 14px; line-height: 1; touch-action: none; flex: none; }
+#lcard .lc-st button:active { background: #1d4ed8; }
+#lcard .lc-foot { justify-content: space-between; }
+#lcard .lc-seg { display: flex; border: 1px solid #334155; border-radius: 8px; overflow: hidden; }
+#lcard .lc-seg button { width: 26px; height: 24px; background: rgba(15,23,42,0.9); border: 0; padding: 0; opacity: 0.55; }
+#lcard .lc-seg button.on { background: #1d4ed8; opacity: 1; }
+#lcard .lc-map { position: relative; width: 66px; height: 34px; flex: none; margin-left: auto; border-radius: 6px; touch-action: none; cursor: crosshair;
+    background: linear-gradient(to top, #fbbf24 0 2px, transparent 2px), repeating-linear-gradient(90deg, transparent 0 15px, rgba(100,116,139,0.3) 15px 16px), rgba(15,23,42,0.9);
+    border: 1px solid #334155; }
+#lcard .lc-map i { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 999px; border: 1px solid #fff; box-shadow: 0 0 6px #fff; pointer-events: none; }
+/* ecran jos (telefon culcat): chenarul mai lat și mai scund – tipul și culorile pe un rând, valorile pe 3 coloane */
+@media (max-height: 520px) {
+    #lcard { top: 4px; width: min(500px, calc(100% - 16px)); gap: 4px; padding: 5px 6px; }
+    #lcard .lc-body { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
+    #lcard .lc-grid { grid-column: 1 / -1; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+    #lcard .lc-st { padding: 0 1px 0 2px; }
+    #lcard .lc-st span { width: 13px; }
+    #lcard .lc-st button { width: 19px; }
+    #lcard .lc-foot { grid-column: 1 / -1; }
+    #lcard .lc-cols .lc-c[data-c]:nth-child(n+8) { display: none; }
+    #lcard #lcCols2 { grid-column: 2; }
+    #lcard .lc-st { height: 24px; }
+    #lcard .lc-map { height: 26px; }
+    #lcard .lc-foot { gap: 6px; }
+}
+#lcard { max-height: calc(100% - 70px); overflow-y: auto; }
 </style>
 </head>
 <body>
@@ -3752,6 +3817,7 @@ class App {
         requestAnimationFrame(t => this.loop(t));
         
         this.initFullscreen();
+        this.initSession();   // redeschide show-ul de unde ai rămas și îl salvează singur
     }
 
 }
@@ -5262,15 +5328,17 @@ class App_music {
             $('musicInfo').innerHTML = 'Se citește <b>' + f.name.replace(/</g, '&lt;') + '</b> și se caută ritmul…';
             try {
                 const ab = await f.arrayBuffer();
+                const keep = ab.slice(0);   // decodarea consumă bufferul; copia se păstrează pentru repornire
                 const buf = await new Promise((res, rej) => { const pr = this.snd.ctx.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); });
                 this.loadMusicBuffer(buf, f.name);
+                this.musicStore(f.name, keep);
                 msg('Melodie încărcată. Tempo detectat: ' + Math.round(this.music.bpm) + ' BPM.', true);
             } catch (err) {
                 this.music = null; this.musicUI();
                 msg('Fișierul nu a putut fi citit ca audio.');
             }
         };
-        $('musicDelBtn').onclick = () => { this.musicStop(); this.music = null; this.musicUI(); this.renderTimeline(); };
+        $('musicDelBtn').onclick = () => { this.musicStop(); this.music = null; this.musicStore(null); this.musicUI(); this.renderTimeline(); };
         $('musicVol').oninput = (e) => {
             if (!this.music) return;
             this.music.vol = +e.target.value / 100;
@@ -7040,6 +7108,7 @@ class App_project {
         document.getElementById('viewBtn').onclick = () => {
             this.view = this.view === 'top' ? 'persp' : 'top';
             this.snd.resume();   // derularea în 3D lansează artificii cu sunet
+            this._lcHide = false;  // chenarul artificiei lansate apare odată cu scena
         };
         
         document.getElementById('saveBtn').onclick = () => {
@@ -7245,6 +7314,7 @@ class App_project {
         this.initTlCursor();
         this.initBurstPrev();
         this.initTrackpad();
+        this.initLaunchCard();
         document.getElementById('soloBtn').onclick = () => this.startSolo();
         this.initRecorder();
         document.getElementById('deleteBtn').onclick = () => {
@@ -8776,16 +8846,19 @@ class App_tlcursor {
         this._scrubT = T;
         if (T > prev) {
             const lo = Math.max(prev, T - 2);     // salt mare (derulare rapidă): doar ultimele 2 s
+            // trecută de linie: între poziția de dinainte și cea de acum; la 0:00 linia nu poate sta
+            // „înainte”, așa că ce e plasat exact la 0:00 pornește la prima mișcare înainte de la 0
+            const crossed = t => t > lo || (t <= 0 && prev <= 0);
             let n = 0;
             for (const b of this.boxes) {
                 if (n >= 40) break;
                 if (b.isGround) {
-                    if (b.startTime > lo && b.startTime <= T) { this.activeRockets.push(new Emitter(shotBox(b), false)); n++; }
+                    if (crossed(b.startTime) && b.startTime <= T) { this.activeRockets.push(new Emitter(shotBox(b), false)); n++; }
                     continue;
                 }
                 for (let i = 0; i < b.count && n < 40; i++) {
                     const lt = b.startTime + i * b.shotGap;
-                    if (lt <= lo) continue;
+                    if (!crossed(lt)) continue;
                     if (lt > T) break;
                     b.firedCount = i;           // unghiul loviturii (evantai / baterie) după indicele ei
                     this.fireShot(b); n++;
@@ -8908,7 +8981,7 @@ class App_burstprev {
         const fw = Math.min(this.w - 40, 800), fh = Math.min(this.h - 40, 600);
         const left = this.w / 2 - fw / 2, top = (this.h - fh) / 2;
         const pts = [];
-        const add = b => pts.push([left + (b.x / 100) * fw, top + (b.y / 100) * fh]);
+        const add = b => pts.push([left + (b.x / 100) * fw, top + (1 - b.y / 100) * fh]);
         if (this.tlHit) this.tlHit.forEach(add);
         if (this.tlGlow) this.tlGlow.forEach(add);
         if (this.selection) add(this.selection);
@@ -9054,7 +9127,7 @@ class App_trackpad {
             const fw = Math.min(this.w - 40, 800), fh = Math.min(this.h - 40, 600);
             const K = 0.7;   // puțin mai fin decât degetul: poziționare precisă
             st.b.x = Math.max(0, Math.min(100, st.bx + (e.clientX - st.x) * K / fw * 100));
-            st.b.y = Math.max(0, Math.min(100, st.by + (e.clientY - st.y) * K / fh * 100));
+            st.b.y = Math.max(0, Math.min(100, st.by - (e.clientY - st.y) * K / fh * 100));   // în jos = mai aproape
         });
         const end = () => { if (!st) return; st = null; this._padActive = null; pad.classList.remove('on'); };
         pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end);
@@ -9066,19 +9139,391 @@ class App_trackpad {
         if (pad.classList.contains('show') !== on) pad.classList.toggle('show', on);
         if (on) {
             // poziția în metri față de centrul câmpului (1 unitate = 4.8 m)
-            const t = `x ${Math.round((b.x - 50) * 4.8)} m · y ${Math.round(b.y * 4.8)} m`;
+            const t = `x ${Math.round((b.x - 50) * 4.8)} m · departe ${Math.round(b.y * 4.8)} m`;
             const el = document.getElementById('mpPos'); if (el.textContent !== t) el.textContent = t;
-            // trackpad-ul nu stă peste artificia mutată: dacă ajunge sub el, urcă sus
+            // trackpad-ul pendulează stânga / dreapta de mijlocul ecranului, de partea opusă artificiei,
+            // ca să nu stea niciodată peste ea (cu o mică toleranță la mijloc, să nu tot sară)
             const fw = Math.min(this.w - 40, 800), fh = Math.min(this.h - 40, 600);
-            const sx = this.w / 2 - fw / 2 + (b.x / 100) * fw, sy = (this.h - fh) / 2 + (b.y / 100) * fh;
-            const under = Math.abs(sx - this.w / 2) < 95 + 30 && sy > this.h - 10 - 96 - 30;
-            const over = Math.abs(sx - this.w / 2) < 95 + 30 && sy < 10 + 96 + 30;
-            const up = pad.classList.contains('top') ? !over || under : under && !over;
-            if (pad.classList.contains('top') !== up) pad.classList.toggle('top', up);
+            const sx = this.w / 2 - fw / 2 + (b.x / 100) * fw, sy = (this.h - fh) / 2 + (1 - b.y / 100) * fh;
+            const off = Math.max(0, Math.min(120, this.w / 2 - 95 - 8));
+            let side = this._padSide || 1;                       // 1 = dreapta, -1 = stânga
+            const want = sx > this.w / 2 + 20 ? -1 : sx < this.w / 2 - 20 ? 1 : side;
+            const cx = this.w / 2 + side * off;
+            const under = Math.abs(sx - cx) < 95 + 24 && sy > this.h - 10 - 96 - 24;
+            // în timpul tragerii sare doar dacă artificia ajunge chiar sub el; altfel imediat
+            if (want !== side && (!this._padActive || under)) side = want;
+            if (side !== this._padSide || off !== this._padOff) {
+                this._padSide = side; this._padOff = off;
+                pad.style.left = `calc(50% + ${side * off}px)`;
+            }
         }
     }
 }
 mixin(App, App_trackpad);
+
+// ===== js/app/launch-card.js =====
+// Pyro Studio – App: Chenarul „artificia lansată” din vederea scenei reale (butonul 📷)
+
+// În vederea 3D (apare când atingi scena, se ascunde când atingi cronologia),
+// cât timp tragi cronologia, sus pe cer stă un chenar mic cu artificia lansată
+// cel mai recent de linia roșie. Dacă au plecat mai multe în același moment, le alegi din
+// punctele colorate de sus. Orice schimbare intră în show și artificia se relansează singură,
+// ca să vezi imediat efectul.
+// Editarea trece prin câmpurile panoului Proprietăți, deci regulile lor (limite, valori tipice
+// la schimbarea tipului, evantai sincronizat) rămân aceleași.
+class App_lcard {
+    initLaunchCard() {
+        const vp = document.getElementById('viewport');
+        const el = document.createElement('div');
+        el.id = 'lcard';
+        el.innerHTML = `
+<div class="lc-chips" id="lcChips"></div>
+<div class="lc-head">
+  <span class="lc-dot" id="lcDot"></span>
+  <div class="lc-ttl"><b id="lcName"></b><small id="lcInfo"></small></div>
+  <button class="lc-ib" id="lcRe" title="Relansează acum">↻</button>
+  <button class="lc-ib" id="lcFull" title="Toate setările (panoul Proprietăți)">⤢</button>
+  <button class="lc-ib" id="lcMin" title="Strânge / deschide">▾</button>
+</div>
+<div class="lc-body">
+  <div class="lc-row lc-type">
+    <button class="lc-ib" data-tstep="-1" title="Tipul anterior">◀</button>
+    <select id="lcType" title="Tipul artificiei"></select>
+    <button class="lc-ib" data-tstep="1" title="Tipul următor">▶</button>
+  </div>
+  <div class="lc-row lc-cols" id="lcCols"></div>
+  <div class="lc-row lc-cols" id="lcCols2"></div>
+  <div class="lc-grid" id="lcGrid"></div>
+  <div class="lc-row lc-foot">
+    <div class="lc-seg" id="lcMode" title="Cum pleacă loviturile pachetului"></div>
+    <select id="lcFlight" title="Sunetul de zbor">
+      <option value="auto">🔊 auto</option><option value="high">⚡ înalt</option>
+      <option value="mid">💨 mediu</option><option value="low">🔊 grav</option>
+    </select>
+    <div class="lc-map" id="lcMap" title="Locul pe scenă: trage punctul (jos = aproape de spectatori)"><i></i></div>
+  </div>
+</div>`;
+        vp.appendChild(el);
+        const $ = id => document.getElementById(id);
+        // nimic din chenar nu ajunge la camera de dedesubt
+        ['pointerdown', 'mousedown', 'touchstart', 'wheel', 'dblclick'].forEach(t => el.addEventListener(t, e => e.stopPropagation(), { passive: true }));
+
+        // tipurile: aceeași listă ca în panoul Proprietăți
+        $('lcType').innerHTML = $('typeInput').innerHTML;
+        this._lcTypes = [...$('typeInput').options].map(o => o.value);
+        $('lcType').onchange = e => this.lcSet('type', e.target.value);
+        el.querySelectorAll('[data-tstep]').forEach(btn => btn.onclick = () => {
+            const b = this.lcB(); if (!b) return;
+            const T = this._lcTypes, i = T.indexOf(b.type), n = T.length;
+            this.lcSet('type', T[((i < 0 ? 0 : i) + +btn.dataset.tstep + n) % n]);
+        });
+
+        // culorile: o paletă scurtă + alegere liberă + aleatoare
+        const pal = ['#ff3030', '#ff9a1f', '#ffd700', '#40ff60', '#30c0ff', '#3a6bff', '#c040ff', '#ff5ab4', '#ffffff', '#d4af37'];
+        // două rânduri: culoarea principală și, la tipurile care o au, a doua culoare (miez / finală / alternativă)
+        [['lcCols', 'color', 'colorRandBtn', ''], ['lcCols2', 'color2', 'color2RandBtn', '2']].forEach(([row, prop, rnd, n]) => {
+            $(row).innerHTML = `<span class="lc-cl" id="lcCl${n}"></span>` +
+                pal.map(c => `<button class="lc-c" data-c="${c}" style="background:${c}"></button>`).join('') +
+                `<label class="lc-c lc-pick" title="Altă culoare">🎨<input type="color" id="lcColor${n}"></label>` +
+                `<button class="lc-c lc-rnd" id="lcRnd${n}" title="Culoare aleatoare la fiecare lovitură">🎲</button>`;
+            $(row).querySelectorAll('[data-c]').forEach(btn => btn.onclick = () => this.lcSet(prop, btn.dataset.c));
+            $('lcColor' + n).oninput = e => this.lcSet(prop, e.target.value);
+            $('lcRnd' + n).onclick = () => { if (this.lcSelect()) { $(rnd).click(); this.lcChanged(); } };
+        });
+
+        // valorile numerice: [−] valoare [+], ținut apăsat = repetă
+        const F = this._lcFields = [
+            { k: 'height', ic: '↕', tip: 'Înălțimea exploziei', step: 5, show: b => !b.isGround && b.type !== 'roman', fmt: v => v + ' m' },
+            { k: 'groundSize', ic: '↕', tip: 'Mărimea efectului (m)', step: 1, show: b => b.isGround || b.type === 'roman', fmt: v => v + ' m' },
+            { k: 'startTime', ic: '🚀', tip: 'Momentul lansării', step: 0.1, show: () => true, fmt: v => fmtTime(v, true) },
+            { k: 'count', ic: '✱', tip: 'Lovituri în pachet', step: 1, show: b => !b.isGround, fmt: v => v + '×' },
+            { k: 'interval', ic: '⧗', tip: 'Pauza dintre lovituri', step: 0.05, show: b => !b.isGround && !b.simultaneous && b.count > 1, fmt: v => (+v).toFixed(2) + ' s' },
+            { k: 'effectDuration', ic: '⏳', tip: 'Cât arde (s)', step: 1, show: b => b.isGround, fmt: v => Math.round(v) + ' s' },
+        ];
+        $('lcGrid').innerHTML = F.map(f => `<div class="lc-st" data-k="${f.k}" title="${f.tip}"><span>${f.ic}</span>` +
+            `<button data-d="-1">−</button><b></b><button data-d="1">+</button></div>`).join('');
+        $('lcGrid').querySelectorAll('.lc-st').forEach(row => {
+            const f = F.find(x => x.k === row.dataset.k);
+            row.querySelectorAll('button').forEach(btn => {
+                let tm = null;
+                const go = () => { const b = this.lcB(); if (b) this.lcSet(f.k, Math.round((b[f.k] + f.step * +btn.dataset.d) * 100) / 100); };
+                const stop = () => { clearTimeout(tm); clearInterval(tm); tm = null; };
+                btn.addEventListener('pointerdown', e => { e.preventDefault(); go(); stop(); tm = setTimeout(() => { tm = setInterval(go, 70); }, 380); });
+                ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => btn.addEventListener(t, stop));
+            });
+        });
+
+        // modul de lansare al pachetului
+        const modes = [['fan', '🪭', 'Evantai'], ['random', '🎲', 'Aleatoriu'], ['straight', '⬆', 'Drept']];
+        $('lcMode').innerHTML = modes.map(([v, ic, t]) => `<button data-m="${v}" title="${t}">${ic}</button>`).join('');
+        $('lcMode').querySelectorAll('button').forEach(btn => btn.onclick = () => this.lcSet('angleMode', btn.dataset.m));
+        $('lcFlight').onchange = e => this.lcSet('flightSound', e.target.value);
+
+        // locul pe scenă: o hartă mică (sus = departe, jos = spectatorii)
+        const map = $('lcMap');
+        let mv = null;
+        const put = e => {
+            const b = this.lcB(), r = map.getBoundingClientRect(); if (!b) return;
+            b.x = Math.max(0, Math.min(100, (e.clientX - r.left) / r.width * 100));
+            b.y = Math.max(0, Math.min(100, (1 - (e.clientY - r.top) / r.height) * 100));
+            this.lcFill(true);
+        };
+        map.addEventListener('pointerdown', e => { if (!this.lcSelect()) return; e.preventDefault(); mv = true; try { map.setPointerCapture(e.pointerId); } catch (_) {} put(e); });
+        map.addEventListener('pointermove', e => { if (mv) put(e); });
+        const up = () => { if (mv) { mv = null; this.lcChanged(); } };
+        map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
+
+        $('lcRe').onclick = () => this.lcRelaunch();
+        $('lcFull').onclick = () => { if (this.lcSelect()) this.setInspector(true); };
+        $('lcMin').onclick = () => {
+            this._lcMin = !el.classList.contains('min');
+            if (!this._lcMin) this._lcOpened = true;
+            try { localStorage.setItem('pyro_lcard_min', this._lcMin ? '1' : '0'); } catch (_) {}
+            el.classList.toggle('min', this._lcMin);
+        };
+        try { this._lcMin = localStorage.getItem('pyro_lcard_min') === '1'; } catch (_) { this._lcMin = false; }
+        $('lcName').parentElement.onclick = () => { if (el.classList.contains('min')) $('lcMin').click(); };
+        this._lcGroup = []; this._lcT = null; this._lcPick = null;
+        // atingi scena → chenarul apare; atingi cronologia → se ascunde (ca să vezi tot cerul cât derulezi)
+        this._lcHide = false;
+        const vis = hide => () => { if (this._lcHide !== hide) { this._lcHide = hide; this._lcT = null; } };
+        this.canvas.addEventListener('pointerdown', vis(false), { passive: true });
+        document.getElementById('timeline').addEventListener('pointerdown', vis(true), { passive: true, capture: true });
+    }
+
+    // --- ce arată chenarul ---
+    // Artificiile lansate cel mai recent până la momentul T (cele lansate în același moment, ±0.25 s)
+    lcGroupAt(T) {
+        let best = -1, list = [];
+        for (const b of this.boxes) {
+            if (b.startTime > T + 1e-6) continue;
+            let lt = b.startTime;
+            if (!b.isGround && !b.simultaneous && b.count > 1) {
+                const i = Math.min(b.count - 1, Math.floor((T - b.startTime) / b.interval + 1e-6));
+                lt = b.startTime + i * b.interval;
+            }
+            list.push([b, lt]); if (lt > best) best = lt;
+        }
+        if (best >= 0) return { next: false, at: best, boxes: list.filter(([, t]) => t >= best - 0.25).map(([b]) => b).sort((a, c) => a.x - c.x) };
+        // încă nimic lansat: arătăm ce urmează
+        let nt = Infinity;
+        for (const b of this.boxes) nt = Math.min(nt, b.startTime);
+        if (!isFinite(nt)) return { next: false, at: 0, boxes: [] };
+        return { next: true, at: nt, boxes: this.boxes.filter(b => b.startTime <= nt + 0.25).sort((a, c) => a.x - c.x) };
+    }
+    // culoarea unei artificii ca fundal: pe jumătăți dacă are două culori, curcubeu dacă e aleatoare
+    lcSwatch(b) {
+        const rb = 'conic-gradient(#f33,#fd0,#3f6,#3cf,#c4f,#f33)', c1 = b.colorRandom ? null : b.color, c2 = b.color2Random ? null : b.color2;
+        if (!TYPES_WITH_COLOR2.includes(b.type)) return c1 || rb;
+        return c1 && c2 ? `linear-gradient(90deg, ${c1} 50%, ${c2} 50%)` : rb;
+    }
+    lcB() { return this._lcPick && this.boxes.includes(this._lcPick) ? this._lcPick : null; }
+    // artificia din chenar devine selecția, ca panoul Proprietăți să o editeze
+    lcSelect() {
+        const b = this.lcB(); if (!b) return null;
+        if (this.selection !== b) this.select(b, false);
+        return b;
+    }
+    // Schimbă o setare prin câmpul corespunzător din panoul Proprietăți
+    lcSet(prop, v) {
+        const b = this.lcSelect(); if (!b) return;
+        const id = { type: 'typeInput', color: 'colorInput', color2: 'color2Input', height: 'heightInput', startTime: 'startTimeInput', count: 'countInput',
+                     interval: 'intervalInput', effectDuration: 'effectDurationInput', groundSize: 'groundSizeInput',
+                     angleMode: 'angleModeInput', flightSound: 'flightSoundInput' }[prop];
+        const inp = document.getElementById(id);
+        inp.value = prop === 'startTime' ? fmtTime(Math.max(0, v), true) : v;
+        inp.dispatchEvent(new Event('input'));
+        if (prop !== 'type' && inp.onchange) inp.dispatchEvent(new Event('change'));
+        this.lcChanged();
+    }
+    // după o schimbare: chenarul se redesenează, iar artificia se relansează (după o mică pauză)
+    lcChanged() {
+        this.lcFill(true);
+        clearTimeout(this._lcReT);
+        this._lcReT = setTimeout(() => this.lcRelaunch(), 380);
+    }
+    // Relansează pe loc artificia din chenar (toate loviturile pachetului, la intervalul lor)
+    lcRelaunch(b = this.lcB()) {
+        if (!b || this.view !== 'persp' || this.isPlaying) return;
+        this.snd.resume();
+        this._lcRe = { b, t: 0, i: 0 };
+    }
+    updateLaunchCard(dt) {
+        const el = document.getElementById('lcard'); if (!el) return;
+        const on = this.view === 'persp' && !this._lcHide && !this.isPlaying && !this.demoOpen && !this.winMode && !this.solo &&
+                   !(this.drone && (this.drone.recording || this.drone.testing)) && this.boxes.length > 0;
+        if (el.classList.contains('show') !== on) {
+            el.classList.toggle('show', on);
+            // în modul „rotește telefonul” și pe ecranele joase (telefon culcat) pornește strâns:
+            // se văd doar artificia și momentele ei; o atingere pe nume îl deschide, ca să nu stea în cale
+            if (on) { this._lcT = null; el.classList.toggle('min', this._lcMin || (!this._lcOpened && (!!(this.gyro && this.gyro.on) || this.h < 300))); }
+        }
+        if (!on) { this._lcRe = null; return; }
+        // relansarea în curs
+        const R = this._lcRe;
+        if (R) {
+            R.t += dt;
+            const b = R.b;
+            if (b.isGround) { this.activeRockets.push(new Emitter(shotBox(b), false)); this._lcRe = null; }
+            else {
+                while (R.i < b.count && R.i * b.shotGap <= R.t) { b.firedCount = R.i; this.fireShot(b); R.i++; }
+                if (R.i >= b.count) this._lcRe = null;
+            }
+        }
+        // grupul se recalculează doar când se mișcă linia roșie (după o editare rămâne aceeași artificie)
+        const T = this.tlT || 0;
+        if (this._lcT === null || Math.abs(T - this._lcT) > 1e-4 || this._lcN !== this.boxes.length) {
+            this._lcT = T; this._lcN = this.boxes.length;
+            const g = this.lcGroupAt(T);
+            this._lcGroup = g.boxes; this._lcNext = g.next;
+            if (!g.boxes.includes(this._lcPick)) this._lcPick = g.boxes.includes(this.selection) ? this.selection : (g.boxes[0] || null);
+            this.lcFill(true);
+        }
+    }
+    // Scrie în chenar valorile artificiei alese
+    lcFill(chips) {
+        const $ = id => document.getElementById(id);
+        const b = this.lcB(), el = $('lcard');
+        el.classList.toggle('empty', !b);
+        if (chips) {
+            const G = this._lcGroup;
+            $('lcChips').innerHTML = G.length > 1 ? G.map((x, i) =>
+                `<button class="lc-chip${x === b ? ' on' : ''}" data-i="${i}" title="${x.type}" style="--c:${this.lcSwatch(x)}">${i + 1}</button>`).join('') +
+                `<small>${G.length} lansate deodată</small>` : '';
+            $('lcChips').querySelectorAll('button').forEach(btn => btn.onclick = () => {
+                this._lcPick = G[+btn.dataset.i];
+                if (this.selection) this.select(this._lcPick, false);
+                this.lcFill(true); this.lcRelaunch();
+            });
+        }
+        if (!b) { $('lcName').textContent = 'Nicio artificie'; $('lcInfo').textContent = ''; return; }
+        const opt = [...$('typeInput').options].find(o => o.value === b.type);
+        $('lcDot').style.background = this.lcSwatch(b);   // două culori: bulina pe jumătăți
+        $('lcName').textContent = opt ? opt.textContent : b.type;
+        let info = (this._lcNext ? '⏭ urmează ' : '🚀 ') + fmtTime(b.startTime, true);
+        if (b.isShell) info += ' · 💥 ' + fmtTime(b.startTime + shellRiseTime(b.height), true);
+        if (!b.isGround && b.count > 1) info += ` · ${b.count}×`;
+        info += ` · #${String(b.id).slice(-4)}`;
+        $('lcInfo').textContent = info;
+        if ($('lcType').value !== b.type) $('lcType').value = b.type;
+        // a doua culoare: doar la tipurile care o folosesc
+        const two = TYPES_WITH_COLOR2.includes(b.type);
+        $('lcCols2').style.display = two ? '' : 'none';
+        $('lcCl').textContent = two ? '1' : '';
+        $('lcCl2').textContent = b.type === 'colorchange' ? 'final' : b.type === 'roman' ? 'alt.' : 'miez';
+        [['lcCols', 'color', 'colorRandom', ''], ['lcCols2', 'color2', 'color2Random', '2']].forEach(([row, prop, rk, n]) => {
+            $(row).querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', !b[rk] && x.dataset.c.toLowerCase() === String(b[prop]).toLowerCase()));
+            $('lcRnd' + n).classList.toggle('on', !!b[rk]);
+            $('lcColor' + n).value = b[prop];
+        });
+        for (const f of this._lcFields) {
+            const row = $('lcGrid').querySelector(`[data-k="${f.k}"]`), vis = f.show(b);
+            row.style.display = vis ? '' : 'none';
+            if (vis) row.querySelector('b').textContent = f.fmt(b[f.k]);
+        }
+        const pack = !b.isGround && b.count > 1 && b.type !== 'cake';
+        $('lcMode').style.display = pack ? '' : 'none';
+        $('lcMode').querySelectorAll('button').forEach(x => x.classList.toggle('on', (b.angleMode || 'fan') === x.dataset.m));
+        $('lcFlight').style.display = b.isShell ? '' : 'none';
+        $('lcFlight').value = b.flightSound || 'auto';
+        const dot = $('lcMap').firstElementChild;
+        dot.style.left = b.x + '%'; dot.style.top = (100 - b.y) + '%'; dot.style.background = b.colorRandom ? '#fff' : b.color;
+    }
+}
+mixin(App, App_lcard);
+
+// ===== js/app/session.js =====
+// Pyro Studio – App: Sesiunea: show-ul deschis se redeschide la repornire, de unde ai rămas
+
+// Tot ce editezi se salvează singur în browser (la câteva secunde și când închizi pagina):
+// artificiile, numele și versiunea proiectului, momentul liniei roșii, zoom-ul cronologiei,
+// artificia selectată (și dacă Proprietățile erau deschise) și melodia cu reglajele ei.
+// Melodia (fișierul audio) se păstrează în IndexedDB – e prea mare pentru localStorage.
+class App_session {
+    static idb(mode, fn) {
+        return new Promise((res, rej) => {
+            if (!window.indexedDB) return rej(new Error('fără IndexedDB'));
+            const rq = indexedDB.open('pyro_studio', 1);
+            rq.onupgradeneeded = () => rq.result.createObjectStore('files');
+            rq.onerror = () => rej(rq.error);
+            rq.onsuccess = () => {
+                const db = rq.result, tx = db.transaction('files', mode), st = tx.objectStore('files');
+                let out;
+                try { out = fn(st); } catch (e) { rej(e); return; }
+                tx.oncomplete = () => { db.close(); res(out && 'result' in out ? out.result : undefined); };
+                tx.onerror = () => { db.close(); rej(tx.error); };
+            };
+        });
+    }
+    // melodia curentă: { name, bytes } sau null (ștearsă)
+    musicStore(name, bytes) {
+        return App.idb('readwrite', st => name ? st.put({ name, bytes }, 'music') : st.delete('music')).catch(() => {});
+    }
+
+    sessionSnapshot() {
+        const M = this.music;
+        return {
+            v: 1, boxes: this.boxes, base: this.projectBase, ver: this.projectVersion,
+            tlT: Math.round((this.tlT || 0) * 100) / 100, scale: this.timelineScale,
+            sel: this.selection ? this.selection.id : null, insp: !!(this.selection && this.isInspectorOpen),
+            music: M ? { name: M.name, offset: M.offset, vol: M.vol, period: M.period, phase: M.phase, bpm: M.bpm } : null
+        };
+    }
+    sessionSave(force) {
+        if (this.solo || this._restoring) return;      // previzualizarea unui pachet înlocuiește temporar lista
+        let s;
+        try { s = JSON.stringify(this.sessionSnapshot()); } catch (_) { return; }
+        if (!force && s === this._sessLast) return;
+        this._sessLast = s;
+        try { localStorage.setItem('pyro_session', s); } catch (_) { /* spațiu plin: rămâne ultima salvare */ }
+    }
+
+    initSession() {
+        this.sessionRestore();
+        setInterval(() => this.sessionSave(), 2000);
+        const now = () => this.sessionSave(true);
+        window.addEventListener('pagehide', now);
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') now(); });
+    }
+
+    sessionRestore() {
+        let S = null;
+        try { S = JSON.parse(localStorage.getItem('pyro_session') || 'null'); } catch (_) {}
+        if (!S || S.v !== 1) return;
+        this._restoring = true;
+        try {
+            const used = new Set();
+            this.boxes = (Array.isArray(S.boxes) ? S.boxes : []).map(d => boxFromData(d, used)).filter(Boolean);
+            if (typeof S.base === 'string') this.projectBase = App.safeBase(S.base);
+            if (Number.isFinite(+S.ver)) this.projectVersion = Math.max(0, Math.round(+S.ver));
+            if (Number.isFinite(+S.scale)) this.timelineScale = Math.max(10, Math.min(200, +S.scale));
+            this.updateProjectLabel();
+            this.tlT = Math.max(0, +S.tlT || 0);
+            this.renderTimeline();
+            if (this.tlSetTime) this.tlSetTime(this.tlT);
+            const b = S.sel != null ? this.boxes.find(x => x.id === S.sel) : null;
+            if (b) this.select(b, !!S.insp);
+            if (this.boxes.length) this.showInfo && this.showInfo(`♻️ Am redeschis „${this.projectBase}” de unde ai rămas (${this.boxes.length} pachete, la ${fmtTime(this.tlT, true)}).`, 5000);
+        } catch (e) { console.error(e); }
+        this._restoring = false;
+        // melodia: din IndexedDB, cu reglajele salvate
+        if (S.music) {
+            App.idb('readonly', st => st.get('music')).then(rec => {
+                if (!rec || !rec.bytes) return;
+                return new Promise((res, rej) => { const pr = this.snd.ctx.decodeAudioData(rec.bytes.slice(0), res, rej); if (pr && pr.then) pr.then(res, rej); })
+                    .then(buf => {
+                        if (this.music) return;                     // între timp s-a încărcat alta
+                        this.loadMusicBuffer(buf, rec.name || S.music.name);
+                        const M = this.music, m = S.music;
+                        for (const k of ['offset', 'vol', 'period', 'phase', 'bpm']) if (Number.isFinite(+m[k])) M[k] = +m[k];
+                        this.musicUI(); this.renderTimeline();
+                        if (this.tlSetTime) this.tlSetTime(this.tlT);
+                    });
+            }).catch(() => {});
+        }
+    }
+}
+mixin(App, App_session);
 
 // ===== js/app/editor.js =====
 // Pyro Studio – App: Cutii, inspector, cronologie, mouse, play/stop, Demo
@@ -9507,7 +9952,7 @@ class App_editor {
         const order = [...this.boxes].sort((a, c) => (this.tlAlpha(c) >= 1) - (this.tlAlpha(a) >= 1));
         for(let b of order) {
             const tx = leftX + (b.x/100)*fw;
-            const ty = topY + (b.y/100)*fh;
+            const ty = topY + (1 - b.y/100)*fh;   // jos pe hartă = aproape de spectatori
             
             if (m.x >= tx-20 && m.x <= tx+20 && m.y >= ty-20 && m.y <= ty+20) {
                 // Palidă (în afara ferestrei verzi): nu se mișcă la o atingere scurtă. Doar după
@@ -9553,7 +9998,7 @@ class App_editor {
             const dx = m.x - this.dragInfo.startX;
             const dy = m.y - this.dragInfo.startY;
             const nx = this.dragInfo.origX + (dx / this.dragInfo.fw) * 100;
-            const ny = this.dragInfo.origY + (dy / this.dragInfo.fh) * 100;
+            const ny = this.dragInfo.origY - (dy / this.dragInfo.fh) * 100;   // în jos pe ecran = mai aproape
             this.dragInfo.b.x = Math.max(0, Math.min(100, nx));
             this.dragInfo.b.y = Math.max(0, Math.min(100, ny));
         }
@@ -10377,6 +10822,7 @@ class App_loop {
 
         this.updateBurstPrev(dt);
         this.updateTrackpad();   // fereastra mică cu exploziile de la linia roșie (în editare)
+        this.updateLaunchCard(dt);   // chenarul artificiei lansate (vederea 3D, la derulare)
 
         if(this.selection && this.isInspectorOpen) {
             this.previewTimer += dt;
@@ -10515,6 +10961,14 @@ class App_loop {
             this.ctx.lineTo(left+fw, top + (fh/10)*i);
         }
         this.ctx.stroke();
+        // orientarea hărții: jos sunt spectatorii (plan apropiat), sus e fundalul (plan îndepărtat)
+        this.ctx.save();
+        this.ctx.font = '600 10px sans-serif'; this.ctx.textAlign = 'center'; this.ctx.fillStyle = '#64748b';
+        this.ctx.fillText('▲ departe (fundal)', cx, top - 5);
+        this.ctx.fillStyle = 'rgba(30,41,59,0.9)'; this.ctx.fillRect(left, top + fh, fw, 14);
+        this.ctx.fillStyle = '#94a3b8';
+        this.ctx.fillText('👥 spectatorii – aproape ▼', cx, top + fh + 11);
+        this.ctx.restore();
 
         const ctx = this.ctx, pulse = 0.75 + 0.25 * Math.sin(performance.now() / 160);
         // întâi strălucirea celor care explodează la linia roșie (sub marcaje)
@@ -10524,7 +10978,7 @@ class App_loop {
             ctx.save(); ctx.globalCompositeOperation = 'lighter';
             for (const b of glowSet) {
                 if (!this.boxes.includes(b) || this.tlAlpha(b) < 1) continue;
-                const bx = left + (b.x/100)*fw, by = top + (b.y/100)*fh, r = 34 * pulse;
+                const bx = left + (b.x/100)*fw, by = top + (1 - b.y/100)*fh, r = 34 * pulse;
                 const g = ctx.createRadialGradient(bx, by, 2, bx, by, r);
                 g.addColorStop(0, b.color); g.addColorStop(0.35, b.color + '99'); g.addColorStop(1, 'rgba(0,0,0,0)');
                 ctx.fillStyle = isHexColor(b.color) ? g : 'rgba(255,220,150,0.5)';
@@ -10534,7 +10988,7 @@ class App_loop {
         }
         this.boxes.forEach(b => {
             const bx = left + (b.x/100)*fw;
-            const by = top + (b.y/100)*fh;
+            const by = top + (1 - b.y/100)*fh;   // jos = aproape de spectatori, sus = departe
             // fereastra verde: cele din afara ei sunt palide
             ctx.globalAlpha = this.tlAlpha ? this.tlAlpha(b) : 1;
             
