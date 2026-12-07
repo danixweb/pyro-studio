@@ -1168,6 +1168,26 @@ class SoundEngine {
                 if (pr && pr.catch) pr.catch(() => {});
             } catch (e) { /* fără mp3: se folosesc sunetele sintetizate */ }
         }
+        this.loadSampleFiles();
+    }
+    // Sunetele din folderul „sunete/” de lângă aplicație (ex. pe site): dacă există, le înlocuiesc pe
+    // cele incluse – așa un sunet se schimbă urcând alt mp3 cu același nume. Dintr-un fișier deschis
+    // local (file://) browserul nu le poate citi; atunci rămân cele incluse în aplicație.
+    loadSampleFiles() {
+        this.sampleUrls = {};
+        if (typeof fetch !== 'function' || location.protocol === 'file:') return;
+        for (const name of Object.keys(CP_SOUND_DATA)) {
+            fetch('sunete/' + encodeURIComponent(name) + '.mp3', { cache: 'no-cache' })
+                .then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+                .then(ab => {
+                    const url = URL.createObjectURL(new Blob([ab.slice(0)], { type: 'audio/mpeg' }));
+                    return new Promise((res, rej) => {
+                        const pr = this.ctx.decodeAudioData(ab, res, rej);
+                        if (pr && pr.then) pr.then(res, rej);
+                    }).then(buf => { this.samples[name] = buf; this.sampleUrls[name] = url; });
+                })
+                .catch(() => { /* lipsește sau nu se poate citi: rămâne sunetul inclus */ });
+        }
     }
 
     // Redă un sunet din pagina Demo (variații de viteză ca în original), cu distanță și panoramare
@@ -9600,7 +9620,9 @@ class App_editor {
         fr.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; border:0; background:#000;';
         // sunetele originale (aceleași mp3 folosite și de bombele "Demo" din aplicație)
         const snd = {};
-        for (const [n, b] of Object.entries(CP_SOUND_DATA)) snd[n + '.mp3'] = 'data:audio/mpeg;base64,' + b;
+        // din folderul sunete/ (dacă s-au putut citi), altfel cele incluse în aplicație
+        const U = (this.snd && this.snd.sampleUrls) || {};
+        for (const [n, b] of Object.entries(CP_SOUND_DATA)) snd[n + '.mp3'] = U[n] || 'data:audio/mpeg;base64,' + b;
         fr.srcdoc = DEMO_HTML.replace('%%SND%%', () => '<script>window.__SND = ' + JSON.stringify(snd) + ';<\/script>');
         ov.insertBefore(fr, ov.firstChild);
         ov.style.display = 'block';
