@@ -288,6 +288,19 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
     border: 1px solid rgba(255,255,255,0.2); transition: all 0.1s;
 }
 .track-item.selected { border-color: #fff; box-shadow: 0 0 0 1px #fbbf24; z-index: 20; }
+/* linia roșie fixă (mijlocul cronologiei) și fereastra verde */
+#tlCursor { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ef4444; z-index: 32; pointer-events: none; box-shadow: 0 0 6px rgba(239,68,68,0.6); }
+#tlCursorLbl { position: absolute; top: 1px; left: 4px; font: 600 10px/14px ui-monospace, monospace; color: #fff; background: #ef4444; padding: 0 4px; border-radius: 3px; white-space: nowrap; }
+.tl-win { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #22c55e; z-index: 31; cursor: ew-resize; touch-action: none; }
+.tl-win::before { content: ''; position: absolute; top: 0; bottom: 0; left: -12px; right: -12px; }   /* zonă mai mare de apucat cu degetul */
+.tl-grip { position: absolute; top: 18px; left: -7px; width: 16px; height: 22px; border-radius: 5px; background: #22c55e; box-shadow: 0 1px 4px rgba(0,0,0,0.5); }
+.tl-grip::after { content: '⋮'; position: absolute; inset: 0; color: #052e16; font: 700 13px/22px sans-serif; text-align: center; }
+#tlShade { position: absolute; top: 0; bottom: 0; background: rgba(34,197,94,0.10); border-top: 2px solid rgba(34,197,94,0.5); z-index: 29; pointer-events: none; }
+#tlWinLbl { position: absolute; top: 2px; z-index: 33; font: 600 10px/14px ui-monospace, monospace; color: #052e16; background: #4ade80; padding: 0 4px; border-radius: 3px; pointer-events: none; white-space: nowrap; }
+.track-item.at-cursor { outline: 2px solid #fff; outline-offset: 1px; z-index: 21; }
+.burst-window.burst-now { border-color: #fde047; border-style: solid; background: rgba(253,224,71,0.35); box-shadow: 0 0 10px 2px rgba(253,224,71,0.7); }
+#timelineScrollArea { background: repeating-linear-gradient(135deg, #0b1222 0 8px, #0f172a 8px 16px); }
+#timelineContent { background: #0f172a; }
 .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #ef4444; z-index: 30; pointer-events: none; height: 100%; }
 
 /* Controls */
@@ -3003,7 +3016,7 @@ class Emitter {
 
     update(dt, parts, snd, lights) {
         if (!this.soundStarted && snd) {
-            snd.playHiss(this.kind, this.duration, snd.delayFor(this.x, -this.size / 2, this.z),
+            snd.playHiss(this.kind, Math.max(0.3, this.duration - this.t), snd.delayFor(this.x, -this.size / 2, this.z),
                 { distance: snd.distanceFor(this.x, -this.size / 2, this.z), pan: snd.panFor(this.x, -this.size / 2, this.z) });
         }
         this.soundStarted = true;
@@ -5395,7 +5408,7 @@ class App_music {
     }
     musicStart() {
         const M = this.music; if (!M) return;
-        this.musicSeek(0);
+        this.musicSeek(this.simTime || 0);   // pornire de la linia roșie → melodia de la același moment
     }
     musicSeek(showT) {
         const M = this.music; if (!M) return;
@@ -6973,7 +6986,7 @@ class App_project {
         document.getElementById('demoCloseBtn').onclick = () => this.closeDemo();
         this.initCameraGestures();
         this.initDroneUI();
-        document.getElementById('playBtn').onclick = () => this.togglePlay();
+        document.getElementById('playBtn').onclick = () => this.togglePlay(this.tlT || 0);   // ▶ de la linia roșie
         document.getElementById('stopBtn').onclick = () => this.stop();
         document.getElementById('viewBtn').onclick = () => {
             this.view = this.view === 'top' ? 'persp' : 'top';
@@ -7179,6 +7192,7 @@ class App_project {
         };
         
         this.initFan();
+        this.initTlCursor();
         document.getElementById('soloBtn').onclick = () => this.startSolo();
         this.initRecorder();
         document.getElementById('deleteBtn').onclick = () => {
@@ -8559,6 +8573,170 @@ class App_gyro {
 }
 mixin(App, App_gyro);
 
+// ===== js/app/timeline-cursor.js =====
+// Pyro Studio – App: Linia roșie fixă pe cronologie, fereastra verde și pornirea de la linie
+
+// În editare, linia roșie stă la mijlocul cronologiei; tragi cronologia pe sub ea.
+// - artificiile care TRAG în momentul liniei sunt selectate (contur alb pe câmp)
+// - cele care EXPLODEAZĂ în acel moment strălucesc pe câmp
+// - două indicatoare verzi (înainte / după) fac o fereastră de timp: pe câmp se văd clar
+//   doar artificiile din fereastră, celelalte devin palide
+// - ▶ pornește spectacolul de la momentul liniei roșii
+class App_tlcursor {
+    initTlCursor() {
+        const tl = document.getElementById('timeline');
+        const sa = document.getElementById('timelineScrollArea');
+        const mk = (id, cls) => { const d = document.createElement('div'); d.id = id; if (cls) d.className = cls; tl.appendChild(d); return d; };
+        this.tlT = 0;
+        this.tlWin = { a: 0, b: 0 };
+        try { const w = JSON.parse(localStorage.getItem('pyro_tlwin') || 'null'); if (w) this.tlWin = { a: Math.max(0, Math.min(60, +w.a || 0)), b: Math.max(0, Math.min(60, +w.b || 0)) }; } catch (_) {}
+        this.tlHit = new Set(); this.tlGlow = new Set();
+        mk('tlShade');
+        const L = mk('tlWinL', 'tl-win'), R = mk('tlWinR', 'tl-win');
+        L.innerHTML = '<span class="tl-grip"></span>'; R.innerHTML = '<span class="tl-grip"></span>';
+        L.title = 'Începutul ferestrei: trage spre stânga · dublu-tap = lipește de linia roșie';
+        R.title = 'Sfârșitul ferestrei: trage spre dreapta · dublu-tap = lipește de linia roșie';
+        mk('tlCursor').innerHTML = '<span id="tlCursorLbl"></span>';
+        mk('tlWinLbl');
+        document.getElementById('playhead').style.display = 'none';   // înlocuit de linia fixă
+
+        sa.addEventListener('scroll', () => {
+            if (!this.isPlaying) this.tlT = sa.scrollLeft / this.timelineScale;
+            this.tlUpdate();
+        }, { passive: true });
+
+        // tragerea indicatoarelor verzi (mouse și deget)
+        const drag = (el, side) => {
+            let st = null;
+            el.addEventListener('pointerdown', e => {
+                e.preventDefault(); e.stopPropagation();
+                try { el.setPointerCapture(e.pointerId); } catch (_) {}
+                st = { x: e.clientX, v: this.tlWin[side] };
+                const now = performance.now();
+                if (el._tap && now - el._tap < 350) { this.tlWin[side] = 0; this.tlWinSave(); st = null; }
+                el._tap = now;
+            });
+            el.addEventListener('pointermove', e => {
+                if (!st) return;
+                const dx = (e.clientX - st.x) * (side === 'a' ? -1 : 1);
+                let v = Math.max(0, Math.min(60, st.v + dx / this.timelineScale));
+                if (v * this.timelineScale < 6) v = 0;                    // aproape de linie → se lipește
+                this.tlWin[side] = Math.round(v * 10) / 10;
+                this.tlLayout();
+            });
+            const end = () => { if (st) { st = null; this.tlWinSave(); } };
+            el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+        };
+        drag(L, 'a'); drag(R, 'b');
+        window.addEventListener('resize', () => this.tlLayout());
+        if (window.ResizeObserver) new ResizeObserver(() => this.tlLayout()).observe(sa);
+    }
+    tlWinSave() {
+        try { localStorage.setItem('pyro_tlwin', JSON.stringify(this.tlWin)); } catch (_) {}
+        this.tlLayout();
+    }
+    get tlWinOn() { return !this.isPlaying && (this.tlWin.a > 0 || this.tlWin.b > 0); }
+
+    // Așază conținutul cronologiei astfel încât timpul 0 să poată sta sub linia de la mijloc
+    tlLayout() {
+        const sa = document.getElementById('timelineScrollArea'), content = document.getElementById('timelineContent');
+        if (!sa || !content || !this.tlWin) return;
+        const pad = Math.round(sa.clientWidth / 2);
+        if (pad !== this._tlPad) {
+            this._tlPad = pad;
+            content.style.marginLeft = pad + 'px';
+            content.style.minWidth = 'calc(100% - ' + pad + 'px)';
+        }
+        // la dreapta: loc ca și ultimul moment al show-ului să ajungă sub linie
+        if (this._tlW) content.style.width = (this._tlW + pad) + 'px';
+        if (!this.isPlaying && Math.abs(sa.scrollLeft - this.tlT * this.timelineScale) > 1) sa.scrollLeft = this.tlT * this.timelineScale;
+        const x0 = sa.offsetLeft + pad, sc = this.timelineScale;
+        const set = (id, css) => Object.assign(document.getElementById(id).style, css);
+        set('tlCursor', { left: x0 + 'px' });
+        const on = this.tlWinOn, xa = x0 - this.tlWin.a * sc, xb = x0 + this.tlWin.b * sc;
+        set('tlWinL', { left: xa + 'px', display: this.isPlaying ? 'none' : '' });
+        set('tlWinR', { left: xb + 'px', display: this.isPlaying ? 'none' : '' });
+        set('tlShade', { left: xa + 'px', width: Math.max(0, xb - xa) + 'px', display: on ? '' : 'none' });
+        const lbl = document.getElementById('tlWinLbl');
+        lbl.style.display = on ? '' : 'none';
+        lbl.style.left = (xb + 4) + 'px';
+        lbl.textContent = `−${this.tlWin.a.toFixed(1)} s … +${this.tlWin.b.toFixed(1)} s`;
+        this.tlUpdate();
+    }
+    // Duce cronologia (sub linia roșie) la momentul T
+    tlSetTime(T) {
+        this.tlT = Math.max(0, T);
+        const sa = document.getElementById('timelineScrollArea');
+        sa.scrollLeft = this.tlT * this.timelineScale;
+        this.tlUpdate();
+    }
+
+    // --- ce face fiecare artificie în momentul T ---
+    tlBarEnd(b) { return b.startTime + Math.max(b.duration, 10 / this.timelineScale); }
+    tlFiresAt(b, T) { return T >= b.startTime && T <= this.tlBarEnd(b); }
+    tlBurstAt(b, T) {
+        if (b.isGround) return this.tlFiresAt(b, T);                     // efectele de sol ard și luminează
+        if (!b.isShell) return false;
+        const r = shellRiseTime(b.height), e = 6 / this.timelineScale;
+        return T >= b.startTime + r - e && T <= b.endTime + r + e;
+    }
+    tlInWindow(b, t0, t1) {
+        const end = b.isShell ? b.lastEventTime + 6 / this.timelineScale : this.tlBarEnd(b);
+        return b.startTime <= t1 && end >= t0;
+    }
+    // Recalculează selecția liniei roșii și marchează barele din cronologie
+    tlUpdate() {
+        if (!this.tlHit) return;
+        const T = this.isPlaying ? this.simTime : this.tlT;
+        const lbl = document.getElementById('tlCursorLbl');
+        if (lbl) lbl.textContent = fmtTime(T, true);
+        if (!this.isPlaying) {
+            const td = document.getElementById('timeDisplay'); if (td) td.innerText = fmtTime(T);
+        }
+        const hit = new Set(), glow = new Set();
+        if (!this.isPlaying) for (const b of this.boxes) {
+            if (this.tlFiresAt(b, T)) hit.add(b);
+            if (this.tlBurstAt(b, T)) glow.add(b);
+        }
+        for (const b of new Set([...this.tlHit, ...hit])) {
+            const it = document.getElementById('track-item-' + b.id); if (it) it.classList.toggle('at-cursor', hit.has(b));
+        }
+        for (const b of new Set([...this.tlGlow, ...glow])) {
+            const w = document.getElementById('burst-window-' + b.id); if (w) w.classList.toggle('burst-now', glow.has(b));
+        }
+        this.tlHit = hit; this.tlGlow = glow;
+    }
+    // Pe câmp: cât de vizibilă e o artificie (palidă dacă e în afara ferestrei verzi)
+    tlAlpha(b) {
+        if (!this.tlWinOn) return 1;
+        return this.tlInWindow(b, this.tlT - this.tlWin.a, this.tlT + this.tlWin.b) ? 1 : 0.16;
+    }
+
+    // --- pornirea de la linia roșie ---
+    // Lansările de dinainte de T nu se mai trag; bombele aflate deja în urcare la T apar
+    // pe drum (simulate în avans, fără sunet), iar efectele de sol încă aprinse ard în continuare.
+    tlPrepStart(T) {
+        if (!(T > 0)) return;
+        for (const b of this.boxes) {
+            if (b.isGround) {
+                const el = T - b.startTime;
+                if (el <= 0) continue;
+                b.firedCount = 1;
+                if (el < b.effectDuration) { const e = new Emitter(shotBox(b), false); e.t = el; this.activeRockets.push(e); }
+                continue;
+            }
+            if (T <= b.startTime) continue;
+            const n = b.simultaneous ? b.count : Math.min(b.count, Math.ceil((T - b.startTime) / b.interval - 1e-9));
+            while (b.firedCount < n) {
+                const age = T - (b.startTime + b.firedCount * b.shotGap);
+                if (b.isShell && age < shellRiseTime(b.height) - 0.05) this.fireShot(b, { advance: age });
+                else b.firedCount++;
+            }
+        }
+    }
+}
+mixin(App, App_tlcursor);
+
 // ===== js/app/editor.js =====
 // Pyro Studio – App: Cutii, inspector, cronologie, mouse, play/stop, Demo
 
@@ -8818,7 +8996,8 @@ class App_editor {
 
         const maxTime = Math.max(30, this.boxes.length ? Math.max(...this.boxes.map(b => b.lastEventTime)) + 6 : 30);
         const width = maxTime * this.timelineScale;
-        content.style.width = width + 'px';
+        this._tlW = width;
+        content.style.width = (width + (this._tlPad || 0)) + 'px';
         if (this.drone) this.renderDroneTrack(ruler, maxTime);
         this.renderBeatLayer(content, ruler, width);
 
@@ -8950,6 +9129,9 @@ class App_editor {
         });
         // înălțimea zonei de piste după numărul de rânduri (cu derulare verticală)
         tracks.style.height = `${Math.max(1, rows.length) * 24 + 10}px`;
+        // linia roșie: păstrează momentul de sub ea (și după zoom) și remarchează selecția
+        this.tlHit = new Set(); this.tlGlow = new Set();
+        if (this.tlWin) this.tlLayout();
     }
 
     getCanvasCoords(e) {
@@ -9016,7 +9198,7 @@ class App_editor {
 
     onMouseUp() { this.dragInfo = null; }
 
-    togglePlay() {
+    togglePlay(fromT = 0) {
         if(this.isPlaying) return;
         if(this.boxes.length === 0) { alert("Adaugă cel puțin o artificie înainte de rulare."); return; }
         if (this.drone.recording) return;
@@ -9024,7 +9206,7 @@ class App_editor {
         this.isPlaying = true;
         document.getElementById('dronePanel').classList.add('hidden');
         if (this.drone.enabled && this.drone.scenario && !this.solo) this.droneResume(true);
-        this.simTime = 0;
+        this.simTime = this.solo || this.rec ? 0 : Math.max(0, +fromT || 0);
         this.boxes.forEach(b => b.firedCount = 0);
         this.activeRockets = [];
         this.parts = [];
@@ -9032,6 +9214,8 @@ class App_editor {
         this.smoke = [];
         this.resetAbductions();
         this._ch = null; this.cheerUntil = 0; this.cd = null; this._cdDone = null;
+        this.tlPrepStart(this.simTime);   // pornire de la linia roșie: ce era deja pe drum continuă
+        if (this.drone.active) this.drone.t = this.simTime * (this.drone.speed || 1);
         this.snd.resume();
         this.perfOnPlay();
         // aplauzele se pregătesc acum, nu în mijlocul spectacolului (calculul lor ar opri imaginea o clipă)
@@ -9104,9 +9288,9 @@ class App_editor {
         document.getElementById('stopBtn').classList.add('opacity-50');
         document.getElementById('addBtn').disabled = false;
         this.view = 'top';
-        document.getElementById('playhead').style.left = '0px';
-        document.getElementById('timelineScrollArea').scrollLeft = 0;
-        document.getElementById('timeDisplay').innerText = "00:00";
+        // cronologia revine la momentul liniei roșii de dinainte de redare
+        this.tlSetTime(this.tlT || 0);
+        this.tlLayout();
         if (this.cd && !this.cd.test) this.cd = null;
         if (this.solo) this.endSolo();
         
@@ -9751,13 +9935,8 @@ class App_loop {
             const mc = this.musicClock();
             this.simTime = mc !== null && Math.abs(mc - this.simTime) < 2 ? Math.max(0, mc) : this.simTime + dt;
             if (mc !== null && Math.abs(mc - this.simTime) >= 2) this.musicSeek(this.simTime);
-            const phPos = this.simTime * this.timelineScale;
-            document.getElementById('playhead').style.left = `${phPos}px`;
-            
-            const scrollArea = document.getElementById('timelineScrollArea');
-            const viewCenter = scrollArea.clientWidth / 2;
-            if (phPos > viewCenter) scrollArea.scrollLeft = phPos - viewCenter;
-            else scrollArea.scrollLeft = 0;
+            // linia roșie stă la mijloc; cronologia curge pe sub ea
+            document.getElementById('timelineScrollArea').scrollLeft = this.simTime * this.timelineScale;
 
             document.getElementById('timeDisplay').innerText = fmtTime(this.simTime);
 
@@ -9774,49 +9953,7 @@ class App_loop {
                     const expected = b.simultaneous ? b.count : Math.floor(elapsed / b.interval) + 1;
                     const toFire = Math.min(expected, b.count) - b.firedCount;
                     if(toFire > 0) {
-                        for(let i=0; i<toFire; i++) {
-                            const totalAngle = 30 * (Math.PI / 180); 
-                            let angle = 0, angleZ = 0;
-                            
-                            if (b.type === 'cake') {
-                                [angle, angleZ] = cakeAim(b, b.firedCount);   // baterie: tuburile trag după model
-                            } else if (b.count > 1) {
-                                if (b.angleMode === 'random') {
-                                    // Aleatoriu în toate planurile: orice direcție într-un con de 15° în jurul verticalei
-                                    // (stânga–dreapta, față–spate și oricare dintre ele), distribuită uniform
-                                    const th = (totalAngle / 2) * Math.sqrt(Math.random());
-                                    const ph = Math.random() * Math.PI * 2;
-                                    angle = Math.atan(Math.tan(th) * Math.cos(ph));
-                                    angleZ = Math.atan(Math.tan(th) * Math.sin(ph));
-                                } else if (b.angleMode !== 'straight') {
-                                    // Default Fan Mode
-                                    const step = totalAngle / (b.count - 1);
-                                    angle = -totalAngle/2 + (b.firedCount * step);
-                                }
-                            }
-                            if (b.tilt) angle += b.tilt * Math.PI / 180;   // pachet înclinat (evantai sincronizat)
-                            
-                            if (b.type === 'roman') {
-                                fireRomanStar(shotBox(b), this.parts, { angle, angleZ, shot: b.firedCount, snd: this.snd, lights: this.lights });
-                                b.firedCount++;
-                                continue;
-                            }
-                            const rk = new Rocket(b, false, angle, angleZ);
-                            this.activeRockets.push(rk);
-                            const ld = this.snd.delayFor(rk.x, 0, rk.z);
-                            // Punctul exploziei: sunetul de zbor trebuie să țină până se aude explozia
-                            const ex = rk.burstX;
-                            const ed = this.snd.delayFor(ex, rk.targetY, rk.burstZ ?? rk.z);
-                            this.snd.playLaunch(ld, {
-                                size: SoundEngine.sizeFromHeight(rk.h),
-                                distance: this.snd.distanceFor(rk.x, 0, rk.z),
-                                endDistance: this.snd.distanceFor(ex, rk.targetY, rk.burstZ ?? rk.z),
-                                riseTime: rk.riseTime, flightTime: rk.riseTime + (ed - ld),
-                                type: rk.box.type, comet: rk.comet, squeal: rk.squeal, flightSound: b.flightSound,
-                                pan: this.snd.panFor(rk.x, 0, rk.z)
-                            });
-                            b.firedCount++;
-                        }
+                        for(let i=0; i<toFire; i++) this.fireShot(b);
                     }
                 }
             });
@@ -9927,6 +10064,59 @@ class App_loop {
         if (list.length > PART_CAP) list.splice(0, list.length - PART_CAP);
     }
 
+    // Trage o lovitură din pachetul b (unghiul după mod / baterie / evantai) și pornește sunetul de lansare.
+    // opts.advance: secunde de când a fost lansată (pornire de la linia roșie, în mijlocul show-ului)
+    fireShot(b, opts = {}) {
+        const totalAngle = 30 * (Math.PI / 180); 
+        let angle = 0, angleZ = 0;
+        
+        if (b.type === 'cake') {
+            [angle, angleZ] = cakeAim(b, b.firedCount);   // baterie: tuburile trag după model
+        } else if (b.count > 1) {
+            if (b.angleMode === 'random') {
+                // Aleatoriu în toate planurile: orice direcție într-un con de 15° în jurul verticalei
+                // (stânga–dreapta, față–spate și oricare dintre ele), distribuită uniform
+                const th = (totalAngle / 2) * Math.sqrt(Math.random());
+                const ph = Math.random() * Math.PI * 2;
+                angle = Math.atan(Math.tan(th) * Math.cos(ph));
+                angleZ = Math.atan(Math.tan(th) * Math.sin(ph));
+            } else if (b.angleMode !== 'straight') {
+                // Default Fan Mode
+                const step = totalAngle / (b.count - 1);
+                angle = -totalAngle/2 + (b.firedCount * step);
+            }
+        }
+        if (b.tilt) angle += b.tilt * Math.PI / 180;   // pachet înclinat (evantai sincronizat)
+        
+        if (b.type === 'roman') {
+            fireRomanStar(shotBox(b), this.parts, { angle, angleZ, shot: b.firedCount, snd: this.snd, lights: this.lights });
+            b.firedCount++;
+            return;
+        }
+        const rk = new Rocket(b, false, angle, angleZ);
+        b.firedCount++;
+        if (opts.advance > 0) {
+            // pornire din mijlocul show-ului: bomba e deja pe drum – o ducem în avans, fără sunet
+            const junk = [];
+            for (let t = 0; t < opts.advance - 1e-6 && !rk.exploded; t += 1 / 60) rk.update(Math.min(1 / 60, opts.advance - t), junk, null, null);
+            if (!rk.exploded) this.activeRockets.push(rk);
+            return;
+        }
+        this.activeRockets.push(rk);
+        const ld = this.snd.delayFor(rk.x, 0, rk.z);
+        // Punctul exploziei: sunetul de zbor trebuie să țină până se aude explozia
+        const ex = rk.burstX;
+        const ed = this.snd.delayFor(ex, rk.targetY, rk.burstZ ?? rk.z);
+        this.snd.playLaunch(ld, {
+            size: SoundEngine.sizeFromHeight(rk.h),
+            distance: this.snd.distanceFor(rk.x, 0, rk.z),
+            endDistance: this.snd.distanceFor(ex, rk.targetY, rk.burstZ ?? rk.z),
+            riseTime: rk.riseTime, flightTime: rk.riseTime + (ed - ld),
+            type: rk.box.type, comet: rk.comet, squeal: rk.squeal, flightSound: b.flightSound,
+            pan: this.snd.panFor(rk.x, 0, rk.z)
+        });
+    }
+
     drawEditor() {
         const fw = Math.min(this.w - 40, 800);
         const fh = Math.min(this.h - 40, 600);
@@ -9945,9 +10135,25 @@ class App_loop {
         }
         this.ctx.stroke();
 
+        const ctx = this.ctx, pulse = 0.75 + 0.25 * Math.sin(performance.now() / 160);
+        // întâi strălucirea celor care explodează la linia roșie (sub marcaje)
+        if (this.tlGlow && this.tlGlow.size) {
+            ctx.save(); ctx.globalCompositeOperation = 'lighter';
+            for (const b of this.tlGlow) {
+                if (!this.boxes.includes(b) || this.tlAlpha(b) < 1) continue;
+                const bx = left + (b.x/100)*fw, by = top + (b.y/100)*fh, r = 34 * pulse;
+                const g = ctx.createRadialGradient(bx, by, 2, bx, by, r);
+                g.addColorStop(0, b.color); g.addColorStop(0.35, b.color + '99'); g.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = isHexColor(b.color) ? g : 'rgba(255,220,150,0.5)';
+                ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.restore();
+        }
         this.boxes.forEach(b => {
             const bx = left + (b.x/100)*fw;
             const by = top + (b.y/100)*fh;
+            // fereastra verde: cele din afara ei sunt palide
+            ctx.globalAlpha = this.tlAlpha ? this.tlAlpha(b) : 1;
             
             // Cascada se vede pe hartă ca o linie cu lățimea reală (1 unitate hartă = 4.8 m)
             if (b.type === 'niagara') {
@@ -9974,10 +10180,18 @@ class App_loop {
             this.ctx.arc(bx, by, 6, 0, Math.PI*2);
             this.ctx.fill();
             
+            // selectate de linia roșie (trag în acest moment): contur alb
+            if (this.tlHit && this.tlHit.has(b) && ctx.globalAlpha === 1) {
+                ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5;
+                if (b.isGround) { ctx.beginPath(); ctx.arc(bx, by, 15, 0, Math.PI * 2); ctx.stroke(); }
+                else ctx.strokeRect(bx - 14, by - 14, 28, 28);
+                ctx.lineWidth = 1;
+            }
             this.ctx.fillStyle = '#94a3b8';
             this.ctx.font = '10px monospace';
             this.ctx.textAlign = 'center';
             this.ctx.fillText(b.id.toString().slice(-2), bx, by-14);
+            ctx.globalAlpha = 1;
         });
     }
 }
