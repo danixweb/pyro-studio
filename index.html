@@ -288,6 +288,38 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
     border: 1px solid rgba(255,255,255,0.2); transition: all 0.1s;
 }
 .track-item.selected { border-color: #fff; box-shadow: 0 0 0 1px #fbbf24; z-index: 20; }
+/* trackpad pentru mutarea artificiei selectate */
+#movePad { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 6; width: 190px; height: 96px;
+    border-radius: 14px; border: 1px dashed #64748b; background: rgba(15,23,42,0.78); display: none; touch-action: none;
+    cursor: grab; user-select: none; -webkit-user-select: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+#movePad.show { display: flex; }
+#movePad.top { bottom: auto; top: 10px; }
+#movePad.on { border: 1px solid #fbbf24; background: rgba(30,41,59,0.9); cursor: grabbing; }
+#movePad .mp-lbl { font-size: 11px; color: #cbd5e1; text-align: center; padding: 0 8px; pointer-events: none; }
+#movePad .mp-pos { font: 600 11px ui-monospace, monospace; color: #fbbf24; pointer-events: none; }
+/* fereastra de previzualizare a exploziilor (editare) */
+#bpBtn { position: absolute; top: 10px; right: 10px; z-index: 7; width: 34px; height: 34px; border-radius: 999px; font-size: 16px;
+    background: rgba(15,23,42,0.8); border: 1px solid #334155; display: none; align-items: center; justify-content: center; cursor: pointer; filter: grayscale(0.8); }
+#bpBtn.show { display: flex; }
+#bpBtn.active { filter: none; border-color: #fbbf24; box-shadow: 0 0 8px rgba(251,191,36,0.6); }
+#burstPrev { position: absolute; z-index: 6; display: none; border: 1px solid #475569; border-radius: 8px; overflow: hidden;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.6); touch-action: none; cursor: move; transition: left .18s ease, top .18s ease; background: #050a15; }
+#burstPrev.show { display: block; }
+#burstPrev.moving { transition: none; opacity: 0.85; }
+#bpCanvas { width: 100%; height: 100%; display: block; }
+#bpSnd { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; font-size: 12px; line-height: 20px; border-radius: 6px;
+    background: rgba(15,23,42,0.6); border: 0; cursor: pointer; padding: 0; }
+#bpGrip { position: absolute; width: 18px; height: 18px; touch-action: none; }
+#bpGrip::after { content: ''; position: absolute; inset: 4px; border: 2px solid #94a3b8; border-radius: 2px; }
+#burstPrev.c-tr #bpGrip { left: 0; bottom: 0; cursor: nesw-resize; }
+#burstPrev.c-tl #bpGrip { right: 0; bottom: 0; cursor: nwse-resize; }
+#burstPrev.c-br #bpGrip { left: 0; top: 0; cursor: nwse-resize; }
+#burstPrev.c-bl #bpGrip { right: 0; top: 0; cursor: nesw-resize; }
+#burstPrev.c-br #bpSnd, #burstPrev.c-bl #bpSnd { top: auto; bottom: 2px; }
+#burstPrev.c-tr #bpGrip::after { border-right: 0; border-top: 0; }
+#burstPrev.c-tl #bpGrip::after { border-left: 0; border-top: 0; }
+#burstPrev.c-br #bpGrip::after { border-right: 0; border-bottom: 0; }
+#burstPrev.c-bl #bpGrip::after { border-left: 0; border-bottom: 0; }
 /* linia roșie fixă (mijlocul cronologiei) și fereastra verde */
 #tlCursor { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ef4444; z-index: 32; pointer-events: none; box-shadow: 0 0 6px rgba(239,68,68,0.6); }
 #tlCursorLbl { position: absolute; top: 1px; left: 4px; font: 600 10px/14px ui-monospace, monospace; color: #fff; background: #ef4444; padding: 0 4px; border-radius: 3px; white-space: nowrap; }
@@ -6901,7 +6933,9 @@ class App_project {
         this.projectBase = base;
         this.projectVersion = 0;
         this.updateProjectLabel();
+        this.tlT = 0; this._scrubT = 0;   // cronologia revine la începutul show-ului (0:00 sub linia roșie)
         this.renderTimeline();
+        if (this.tlSetTime) this.tlSetTime(0);
         this.resetCamera(false);
         // numele se poate scrie imediat
         const inp = document.getElementById('projectNameInput');
@@ -6957,13 +6991,8 @@ class App_project {
             if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey &&
                 !/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '') && !this.demoOpen) { this._fsManual = true; this.toggleFullscreen(); }
         });
-        const first = (e) => {
-            const el = document.documentElement;
-            const onBtn = e.target && e.target.closest && e.target.closest('#fullscreenBtn');   // butonul face el comutarea
-            if (!onBtn && !this._fsManual && !this.isFullscreen() && this.canFullscreen()) {
-                if (el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
-                else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-            }
+        // Ecranul complet pornește DOAR din butonul lui (sau tasta F), nu la prima atingere
+        const first = () => {
             this.snd.resume(); // Ensure Audio Context is active on first interaction
             const hint = document.getElementById('dragHint');
             if (hint) hint.style.opacity = '0';
@@ -6990,6 +7019,7 @@ class App_project {
         document.getElementById('stopBtn').onclick = () => this.stop();
         document.getElementById('viewBtn').onclick = () => {
             this.view = this.view === 'top' ? 'persp' : 'top';
+            this.snd.resume();   // derularea în 3D lansează artificii cu sunet
         };
         
         document.getElementById('saveBtn').onclick = () => {
@@ -7193,6 +7223,8 @@ class App_project {
         
         this.initFan();
         this.initTlCursor();
+        this.initBurstPrev();
+        this.initTrackpad();
         document.getElementById('soloBtn').onclick = () => this.startSolo();
         this.initRecorder();
         document.getElementById('deleteBtn').onclick = () => {
@@ -7295,7 +7327,9 @@ class App_project {
                 this.projectVersion = info.version;
                 this.updateProjectLabel();
                 this.select(null);
+                this.tlT = 0; this._scrubT = 0;   // proiectul încărcat începe tot de la 0:00
                 this.renderTimeline();
+                if (this.tlSetTime) this.tlSetTime(0);
                 alert(`Proiect încărcat: ${file.name}\nUrmătoarea salvare: ${this.projectBase}_v${this.nextVersion()}.json`);
             } catch (err) {
                 alert("Fișier invalid!");
@@ -8504,10 +8538,6 @@ class App_gyro {
         this.fx.gyro = true; this.saveFx();
         this.gyroUI();
         if (st === 'needtap') { this.showInfo && this.showInfo('📱 Atinge butonul 🎯 ca să pornești senzorii telefonului.', 6000); return; }
-        // ecran întreg, pentru o fereastră cât mai mare spre cer
-        if (fromGesture && this.canFullscreen && this.canFullscreen() && !this.isFullscreen()) {
-            try { await this.toggleFullscreen(); } catch (_) {}
-        }
         // fără date de la senzori în 1.5 s: calculator sau telefon fără giroscop
         setTimeout(() => {
             if (G.on && !G.got) {
@@ -8712,6 +8742,39 @@ class App_tlcursor {
         return this.tlInWindow(b, this.tlT - this.tlWin.a, this.tlT + this.tlWin.b) ? 1 : 0.16;
     }
 
+    // --- derulare în vederea 3D (fără redare) ---
+    // Când tragi cronologia înainte, fiecare lansare peste care trece linia roșie pornește acum,
+    // cu sunet; bombele urcă și explodează în timp real. Înapoi nu se lansează nimic.
+    updateScrub(dt) {
+        if (!this._scrubOn) {      // intrare în vederea 3D: scenă curată
+            this._scrubOn = true;
+            this.activeRockets = []; this.parts = []; this.lights = []; this.smoke = [];
+            this.snd.newBus(); this.snd.resume();
+            this._scrubT = this.tlT;
+        }
+        const T = this.tlT, prev = this._scrubT ?? T;
+        this._scrubT = T;
+        if (T > prev) {
+            const lo = Math.max(prev, T - 2);     // salt mare (derulare rapidă): doar ultimele 2 s
+            let n = 0;
+            for (const b of this.boxes) {
+                if (n >= 40) break;
+                if (b.isGround) {
+                    if (b.startTime > lo && b.startTime <= T) { this.activeRockets.push(new Emitter(shotBox(b), false)); n++; }
+                    continue;
+                }
+                for (let i = 0; i < b.count && n < 40; i++) {
+                    const lt = b.startTime + i * b.shotGap;
+                    if (lt <= lo) continue;
+                    if (lt > T) break;
+                    b.firedCount = i;           // unghiul loviturii (evantai / baterie) după indicele ei
+                    this.fireShot(b); n++;
+                }
+            }
+        }
+        this.stepWorld(dt);
+    }
+
     // --- pornirea de la linia roșie ---
     // Lansările de dinainte de T nu se mai trag; bombele aflate deja în urcare la T apar
     // pe drum (simulate în avans, fără sunet), iar efectele de sol încă aprinse ard în continuare.
@@ -8736,6 +8799,266 @@ class App_tlcursor {
     }
 }
 mixin(App, App_tlcursor);
+
+// ===== js/app/burst-preview.js =====
+// Pyro Studio – App: Fereastra mică de previzualizare a exploziilor (în editare)
+
+// Arată, pe toată suprafața ei, exploziile artificiilor peste care trece linia roșie
+// (cele care strălucesc pe câmp), fără urcare. Sunet opțional. Stă într-un colț al câmpului
+// și sare în alt colț dacă dedesubt sunt artificii selectate de linia roșie sau care strălucesc.
+class App_burstprev {
+    static bpFrame(bb) {
+        const [x0, y0, x1, y1] = bb;
+        return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, R: Math.max(x1 - x0, y1 - y0) / 2 * 1.2 + 4 };
+    }
+    static bpCorners() { return ['tr', 'tl', 'br', 'bl']; }
+    initBurstPrev() {
+        const $ = id => document.getElementById(id);
+        const vp = $('viewport');
+        const btn = document.createElement('button');
+        btn.id = 'bpBtn'; btn.title = 'Previzualizarea exploziilor de la linia roșie'; btn.textContent = '💥';
+        vp.appendChild(btn);
+        const box = document.createElement('div');
+        box.id = 'burstPrev';
+        box.innerHTML = '<canvas id="bpCanvas"></canvas><button id="bpSnd" title="Sunetul exploziilor">🔇</button><span id="bpGrip" title="Trage ca să mărești / micșorezi"></span>';
+        vp.appendChild(box);
+        const CM = 37.8;   // 1 cm în pixeli CSS
+        this.bp = { on: false, size: Math.round(2 * CM), home: 'tr', snd: false, corner: null, rockets: [], parts: [], seen: new Map() };
+        try {
+            const s = JSON.parse(localStorage.getItem('pyro_bp') || 'null');
+            if (s) {
+                this.bp.on = !!s.on; this.bp.snd = !!s.snd;
+                if (Number.isFinite(+s.size)) this.bp.size = Math.max(56, Math.min(420, +s.size));
+                if (App.bpCorners().includes(s.home)) this.bp.home = s.home;
+            }
+        } catch (_) {}
+        const save = () => { const B = this.bp; try { localStorage.setItem('pyro_bp', JSON.stringify({ on: B.on, snd: B.snd, size: B.size, home: B.home })); } catch (_) {} };
+        this.bpSave = save;
+        const ui = () => {
+            btn.classList.toggle('active', this.bp.on);
+            $('bpSnd').textContent = this.bp.snd ? '🔊' : '🔇';
+        };
+        btn.onclick = () => { this.bp.on = !this.bp.on; if (!this.bp.on) { this.bp.rockets = []; this.bp.parts = []; this.bp.seen.clear(); } else this.snd.resume(); save(); ui(); };
+        $('bpSnd').onclick = (e) => { e.stopPropagation(); this.bp.snd = !this.bp.snd; if (this.bp.snd) this.snd.resume(); save(); ui(); };
+        ui();
+
+        // mutare: tragi fereastra și o lași lângă colțul dorit (devine colțul ei „acasă”)
+        let mv = null;
+        box.addEventListener('pointerdown', e => {
+            if (e.target.id === 'bpSnd' || e.target.id === 'bpGrip') return;
+            e.preventDefault(); try { box.setPointerCapture(e.pointerId); } catch (_) {}
+            mv = { x: e.clientX, y: e.clientY, l: box.offsetLeft, t: box.offsetTop };
+            box.classList.add('moving');
+        });
+        box.addEventListener('pointermove', e => {
+            if (!mv) return;
+            box.style.left = (mv.l + e.clientX - mv.x) + 'px'; box.style.top = (mv.t + e.clientY - mv.y) + 'px';
+        });
+        const drop = () => {
+            if (!mv) return; mv = null; box.classList.remove('moving');
+            const cx = box.offsetLeft + box.offsetWidth / 2, cy = box.offsetTop + box.offsetHeight / 2;
+            this.bp.home = (cy < vp.clientHeight / 2 ? 't' : 'b') + (cx < vp.clientWidth / 2 ? 'l' : 'r');
+            this.bp.corner = null; save();
+        };
+        box.addEventListener('pointerup', drop); box.addEventListener('pointercancel', drop);
+
+        // redimensionare: mânerul din colțul dinspre centrul ecranului
+        const grip = $('bpGrip');
+        let rs = null;
+        grip.addEventListener('pointerdown', e => {
+            e.preventDefault(); e.stopPropagation(); try { grip.setPointerCapture(e.pointerId); } catch (_) {}
+            rs = { x: e.clientX, y: e.clientY, s: this.bp.size, c: this.bp.corner || this.bp.home };
+        });
+        grip.addEventListener('pointermove', e => {
+            if (!rs) return;
+            const sx = rs.c[1] === 'l' ? 1 : -1, sy = rs.c[0] === 't' ? 1 : -1;
+            const d = Math.max((e.clientX - rs.x) * sx, (e.clientY - rs.y) * sy);
+            const max = Math.min(420, Math.min(vp.clientWidth, vp.clientHeight) * 0.6);
+            this.bp.size = Math.round(Math.max(56, Math.min(max, rs.s + d)));
+            this.bp.corner = null;
+        });
+        const rEnd = () => { if (rs) { rs = null; save(); } };
+        grip.addEventListener('pointerup', rEnd); grip.addEventListener('pointercancel', rEnd);
+    }
+
+    // Colțul cel mai potrivit: „acasă”, dacă dedesubt nu sunt artificii importante; altfel altul liber
+    bpPlace() {
+        const B = this.bp, el = document.getElementById('burstPrev'), vp = el.parentElement;
+        const W = vp.clientWidth, H = vp.clientHeight, s = B.size, m = 10;
+        const fw = Math.min(this.w - 40, 800), fh = Math.min(this.h - 40, 600);
+        const left = this.w / 2 - fw / 2, top = (this.h - fh) / 2;
+        const pts = [];
+        const add = b => pts.push([left + (b.x / 100) * fw, top + (b.y / 100) * fh]);
+        if (this.tlHit) this.tlHit.forEach(add);
+        if (this.tlGlow) this.tlGlow.forEach(add);
+        if (this.selection) add(this.selection);
+        const rectOf = c => ({ x: c[1] === 'l' ? m : W - m - s, y: c[0] === 't' ? m + 34 : H - m - s });
+        const pad = 22;
+        const hits = c => { const r = rectOf(c); return pts.filter(([x, y]) => x > r.x - pad && x < r.x + s + pad && y > r.y - pad && y < r.y + s + pad).length; };
+        // ordinea încercărilor: acasă, apoi vecinii pe orizontală / verticală, apoi colțul opus
+        const h = B.home, flipH = h[0] + (h[1] === 'l' ? 'r' : 'l'), flipV = (h[0] === 't' ? 'b' : 't') + h[1];
+        const order = [h, flipH, flipV, flipV[0] + flipH[1]];
+        // acasă, dacă e liber; altfel rămâne pe colțul curent cât timp e liber (nu sare de colo-colo)
+        let best = !hits(h) ? h : B.corner && order.includes(B.corner) && !hits(B.corner) ? B.corner : null;
+        if (!best) {
+            let bn = 1e9;
+            for (const c of order) { const n = hits(c); if (n < bn) { bn = n; best = c; } if (!n) break; }
+        }
+        if (best !== B.corner || el._s !== s || el._W !== W || el._H !== H) {
+            const r = rectOf(best);
+            Object.assign(el.style, { left: r.x + 'px', top: r.y + 'px', width: s + 'px', height: s + 'px' });
+            el.className = 'c-' + best;
+            el._s = s; el._W = W; el._H = H;
+            B.corner = best;
+        }
+    }
+
+    // În fiecare cadru (doar în editare): lansează exploziile noi și desenează fereastra
+    updateBurstPrev(dt) {
+        const B = this.bp; if (!B) return;
+        const el = document.getElementById('burstPrev'), btn = document.getElementById('bpBtn');
+        const edit = this.view === 'top' && !this.isPlaying && !this.demoOpen;
+        if (btn.classList.contains('show') !== edit) btn.classList.toggle('show', edit);
+        const vis = edit && B.on;
+        if (el.classList.contains('show') !== vis) el.classList.toggle('show', vis);
+        if (!vis) { this.tlGlowView = null; B.cur = null; return; }
+        if (!el.classList.contains('moving')) this.bpPlace();
+
+        const psnd = B.snd ? this.previewSnd : null;
+        const glow = this.tlGlow || new Set();
+        // Exploziile de la linia roșie, pe rând, de la stânga la dreapta (după poziția pe câmp).
+        // Pe câmp strălucește doar artificia redată acum (efectele de sol ard în continuare).
+        const list = [...glow].filter(b => b.isShell).sort((a, c) => a.x - c.x || a.y - c.y);
+        const now = performance.now(), DUR = 2600;
+        let cur = B.cur && list.includes(B.cur) ? B.cur : null;
+        if (!cur && B.cur && list.length) {
+            // artificia redată a ieșit de sub linie: continuăm cu următoarea din dreapta ei
+            cur = list.find(b => b.x > B.cur.x) || null;
+            if (cur) B.curT = 0;
+        }
+        if (list.length && (!cur || now - B.curT >= DUR)) {
+            const next = !cur ? list[0] : list[(list.indexOf(cur) + 1) % list.length];
+            this.bpFire(next, psnd);
+            cur = next; B.curT = now;
+        }
+        if (!list.length) cur = null;
+        B.cur = cur;
+        this.tlGlowView = new Set([...glow].filter(b => !b.isShell || b === cur));
+
+        compactInPlace(B.rockets, r => !r.update(dt, B.parts, psnd));
+        this.updateParticles(B.parts, dt);
+        // cât se deschide explozia (~1 s): cadrul se lărgește lin ca să încapă fiecare stea
+        if (B.bbox && now - B.fireT < 1000) {
+            const bb = B.bbox;
+            for (const q of B.parts) {
+                if (q._old || q.type === 'flash') continue;
+                const sq = 800 / (800 + q.z), X = q.x * sq, Y = q.y * sq;
+                if (X < bb[0]) bb[0] = X; if (X > bb[2]) bb[2] = X; if (Y < bb[1]) bb[1] = Y; if (Y > bb[3]) bb[3] = Y;
+            }
+            const T = App.bpFrame(bb), F0 = B.frame, a = 1 - Math.exp(-dt * 14);
+            B.frame = { cx: F0.cx + (T.cx - F0.cx) * a, cy: F0.cy + (T.cy - F0.cy) * a, R: Math.max(F0.R, F0.R + (T.R - F0.R) * a) };
+        }
+
+        // desen: punctul exploziei în centru; scara aleasă ca toată explozia (cât se deschide) să încapă
+        const cv = document.getElementById('bpCanvas'), S = B.size, dpr = this.dpr || 1;
+        const px = Math.round(S * dpr);
+        if (cv.width !== px) { cv.width = px; cv.height = px; }
+        const g = cv.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        const bg = g.createLinearGradient(0, 0, 0, px);
+        bg.addColorStop(0, '#040814'); bg.addColorStop(1, '#101a30');
+        g.fillStyle = bg; g.fillRect(0, 0, px, px);
+        const F = B.frame || { cx: 0, cy: -75, R: 75 };
+        const k = (S / 2) * 0.94 / F.R, V = S / k;
+        const dx = -F.cx, dy = V / 2 - 0.9 * V - F.cy;
+        g.setTransform(dpr * k, 0, 0, dpr * k, dpr * k * dx, dpr * k * dy);
+        this._noBg = true;
+        try { this.drawScene(g, V, V, dt, B.rockets, B.parts, 'persp', true); } finally { this._noBg = false; }
+    }
+
+    // Lansează în fereastră explozia artificiei b (fără urcare) și potrivește cadrul:
+    // o probă simulată în avans (fără sunet) arată cât de mult se deschide explozia.
+    bpFire(b, psnd) {
+        const B = this.bp;
+        const atApex = rk => { if (rk.T) { rk.t = rk.T; rk.x = rk.burstX; rk.y = -rk.H; rk.z = rk.burstZ; } return rk; };
+        const rk = atApex(new Rocket(b, true));
+        const sb = 800 / (800 + (rk.burstZ ?? rk.z));
+        const cx = rk.x * sb, cy = rk.y * sb;
+        // proba: aceeași artificie, simulată în avans (fără sunet). Cadrul = dreptunghiul în care
+        // încap toate stelele cât se deschide explozia (~0.8 s); la cădere pot ieși din cadru.
+        const probe = atApex(new Rocket(b, true)), P = [];
+        let x0 = cx - 15, x1 = cx + 15, y0 = cy - 15, y1 = cy + 15;
+        probe.update(1 / 60, P, null, null);
+        for (let i = 0; i < 50; i++) {
+            this.updateParticles(P, 1 / 60);
+            for (const q of P) {
+                if (q.type === 'flash') continue;
+                const sq = 800 / (800 + q.z), X = q.x * sq, Y = q.y * sq;
+                if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y;
+            }
+        }
+        B.bbox = [x0, y0, x1, y1];            // se lărgește după stelele reale (direcțiile sunt aleatoare)
+        B.fireT = performance.now();
+        for (const q of B.parts) q._old = true; // stelele exploziei de dinainte nu mai mută cadrul
+        B.frame = App.bpFrame(B.bbox);
+        B.rockets.push(rk);
+    }
+}
+mixin(App, App_burstprev);
+
+// ===== js/app/trackpad.js =====
+// Pyro Studio – App: Trackpad pentru mutarea artificiei selectate (fără să o acoperi cu degetul)
+
+// Când o artificie e selectată în editare apare un mic trackpad jos, la mijloc.
+// Tragi degetul pe el și artificia se mută la fel (relativ, ca pe trackpad-ul unui laptop),
+// iar pe câmp se văd liniile de ghidare și poziția ei.
+class App_trackpad {
+    initTrackpad() {
+        const vp = document.getElementById('viewport');
+        const pad = document.createElement('div');
+        pad.id = 'movePad';
+        pad.innerHTML = '<span class="mp-lbl">🖐 Trage aici ca să muți artificia</span><span id="mpPos" class="mp-pos"></span>';
+        vp.appendChild(pad);
+        let st = null;
+        pad.addEventListener('pointerdown', e => {
+            const b = this.selection;
+            if (!b || this.isPlaying) return;
+            e.preventDefault();
+            try { pad.setPointerCapture(e.pointerId); } catch (_) {}
+            st = { x: e.clientX, y: e.clientY, bx: b.x, by: b.y, b };
+            this._padActive = b;
+            pad.classList.add('on');
+        });
+        pad.addEventListener('pointermove', e => {
+            if (!st || this.selection !== st.b) return;
+            const fw = Math.min(this.w - 40, 800), fh = Math.min(this.h - 40, 600);
+            const K = 0.7;   // puțin mai fin decât degetul: poziționare precisă
+            st.b.x = Math.max(0, Math.min(100, st.bx + (e.clientX - st.x) * K / fw * 100));
+            st.b.y = Math.max(0, Math.min(100, st.by + (e.clientY - st.y) * K / fh * 100));
+        });
+        const end = () => { if (!st) return; st = null; this._padActive = null; pad.classList.remove('on'); };
+        pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end);
+    }
+    updateTrackpad() {
+        const pad = document.getElementById('movePad'); if (!pad) return;
+        const b = this.selection;
+        const on = !!b && this.view === 'top' && !this.isPlaying && !this.demoOpen;
+        if (pad.classList.contains('show') !== on) pad.classList.toggle('show', on);
+        if (on) {
+            // poziția în metri față de centrul câmpului (1 unitate = 4.8 m)
+            const t = `x ${Math.round((b.x - 50) * 4.8)} m · y ${Math.round(b.y * 4.8)} m`;
+            const el = document.getElementById('mpPos'); if (el.textContent !== t) el.textContent = t;
+            // trackpad-ul nu stă peste artificia mutată: dacă ajunge sub el, urcă sus
+            const fw = Math.min(this.w - 40, 800), fh = Math.min(this.h - 40, 600);
+            const sx = this.w / 2 - fw / 2 + (b.x / 100) * fw, sy = (this.h - fh) / 2 + (b.y / 100) * fh;
+            const under = Math.abs(sx - this.w / 2) < 95 + 30 && sy > this.h - 10 - 96 - 30;
+            const over = Math.abs(sx - this.w / 2) < 95 + 30 && sy < 10 + 96 + 30;
+            const up = pad.classList.contains('top') ? !over || under : under && !over;
+            if (pad.classList.contains('top') !== up) pad.classList.toggle('top', up);
+        }
+    }
+}
+mixin(App, App_trackpad);
 
 // ===== js/app/editor.js =====
 // Pyro Studio – App: Cutii, inspector, cronologie, mouse, play/stop, Demo
@@ -9160,11 +9483,27 @@ class App_editor {
         const topY = (this.h - fh)/2;
         const leftX = cx - fw/2;
 
-        for(let b of this.boxes) {
+        // întâi artificiile clare, apoi cele palide (din afara ferestrei verzi)
+        const order = [...this.boxes].sort((a, c) => (this.tlAlpha(c) >= 1) - (this.tlAlpha(a) >= 1));
+        for(let b of order) {
             const tx = leftX + (b.x/100)*fw;
             const ty = topY + (b.y/100)*fh;
             
             if (m.x >= tx-20 && m.x <= tx+20 && m.y >= ty-20 && m.y <= ty+20) {
+                // Palidă (în afara ferestrei verzi): nu se mișcă la o atingere scurtă. Doar după
+                // o apăsare lungă (0.5 s) – cu o vibrație scurtă – se selectează și poate fi mutată.
+                if (this.tlAlpha(b) < 1) {
+                    clearTimeout(this._lp && this._lp.timer);
+                    this._lp = { b, x: m.x, y: m.y, timer: setTimeout(() => {
+                        const P = this._lp; if (!P) return;
+                        this._lp = null;
+                        try { navigator.vibrate && navigator.vibrate(30); } catch (_) {}
+                        this.select(b, false);
+                        this._lpActive = b;
+                        this.dragInfo = { b, startX: P.x, startY: P.y, origX: b.x, origY: b.y, fw, fh };
+                    }, 500) };
+                    return;
+                }
                 // Dublu-clic / dublu-tap pe aceeași artificie → "Identic?"
                 const now = performance.now(), L = this._lastBoxTap;
                 if (L && L.b === b && now - L.t < 380 && Math.hypot(m.x - L.x, m.y - L.y) < 25) {
@@ -9183,6 +9522,10 @@ class App_editor {
     }
 
     onMouseMove(e) {
+        if (this._lp) {   // apăsare lungă: dacă degetul pleacă înainte de 0.5 s, se anulează
+            const m = this.getCanvasCoords(e);
+            if (Math.hypot(m.x - this._lp.x, m.y - this._lp.y) > 10) { clearTimeout(this._lp.timer); this._lp = null; }
+        }
         if(this.dragInfo) {
             if(e.type === 'touchmove') e.preventDefault();
             
@@ -9196,7 +9539,10 @@ class App_editor {
         }
     }
 
-    onMouseUp() { this.dragInfo = null; }
+    onMouseUp() {
+        if (this._lp) { clearTimeout(this._lp.timer); this._lp = null; }
+        this.dragInfo = null; this._lpActive = null;
+    }
 
     togglePlay(fromT = 0) {
         if(this.isPlaying) return;
@@ -9526,7 +9872,9 @@ class App_render {
             document.getElementById('brightCtl').classList.add('show');
         }
 
-        if(isPreview) {
+        if (isPreview && this._noBg) {
+            // fereastra 💥: fundalul îl desenează ea (cadrul e mutat pe explozie)
+        } else if(isPreview) {
             const g = ctx.createLinearGradient(0, 0, 0, height);
             g.addColorStop(0, '#050a15'); g.addColorStop(1, '#1e293b');
             ctx.fillStyle = g;
@@ -9692,7 +10040,7 @@ class App_render {
             });
             ctx.globalAlpha = 1;
             this._srcs = this.sceneryLights(rockets);
-        } else {
+        } else if (!this._noBg) {
             ctx.strokeStyle = '#ffffff20';
             ctx.beginPath();
             ctx.moveTo(0, gy); ctx.lineTo(width, gy);
@@ -9958,18 +10306,16 @@ class App_loop {
                 }
             });
 
-            compactInPlace(this.activeRockets, r => !r.update(dt, this.parts, this.snd, this.lights));
-            this.updateParticles(this.parts, dt);
-            compactInPlace(this.lights, l => l.update(dt));
-            const newL = [];
-            for (const l of this.lights) if (!l._sm) { l._sm = 1; newL.push(l); if (this.fx.smoke) this.addSmoke(l); }
-            this.updateCheers(newL);
+            this.stepWorld(dt);
             
             // spectacolul se oprește după ultima explozie (bombele mari urcă până la ~9 s)
             const maxTime = Math.max(...this.boxes.map(b=>b.lastEventTime));
             if(this.simTime > maxTime + 4 + (this.rec ? this.rec.tail : 0)) this.stop();
             if (this.rec) this.updateRecBar(dt);
-        }
+        } else if (this.view === 'persp' && !this.drone.recording && !this.drone.testing && !this.solo) {
+            // vederea 3D fără redare (butonul 📷): artificiile se lansează când linia roșie trece peste ele
+            this.updateScrub(dt);
+        } else this._scrubOn = false;
 
         this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         this.ctx.fillStyle = '#020617';
@@ -10006,6 +10352,9 @@ class App_loop {
         const vs = this._vsEl || (this._vsEl = document.getElementById('viewStrip'));
         const vsOn = this.view !== 'top' && !this.drone.recording && !this.demoOpen;
         if (vs.classList.contains('show') !== vsOn) vs.classList.toggle('show', vsOn);
+
+        this.updateBurstPrev(dt);
+        this.updateTrackpad();   // fereastra mică cu exploziile de la linia roșie (în editare)
 
         if(this.selection && this.isInspectorOpen) {
             this.previewTimer += dt;
@@ -10062,6 +10411,16 @@ class App_loop {
         for (let i = 0; i < n; i++) list[i].update(dt, list);
         compactInPlace(list, p => p.life > 0);
         if (list.length > PART_CAP) list.splice(0, list.length - PART_CAP);
+    }
+
+    // Un pas al lumii: bombe, scântei, lumini, fum și aplauze
+    stepWorld(dt) {
+        compactInPlace(this.activeRockets, r => !r.update(dt, this.parts, this.snd, this.lights));
+        this.updateParticles(this.parts, dt);
+        compactInPlace(this.lights, l => l.update(dt));
+        const newL = [];
+        for (const l of this.lights) if (!l._sm) { l._sm = 1; newL.push(l); if (this.fx.smoke) this.addSmoke(l); }
+        this.updateCheers(newL);
     }
 
     // Trage o lovitură din pachetul b (unghiul după mod / baterie / evantai) și pornește sunetul de lansare.
@@ -10137,9 +10496,11 @@ class App_loop {
 
         const ctx = this.ctx, pulse = 0.75 + 0.25 * Math.sin(performance.now() / 160);
         // întâi strălucirea celor care explodează la linia roșie (sub marcaje)
-        if (this.tlGlow && this.tlGlow.size) {
+        // cu fereastra 💥 pornită strălucește doar artificia redată acum în ea; altfel toate odată
+        const glowSet = this.tlGlowView || this.tlGlow;
+        if (glowSet && glowSet.size) {
             ctx.save(); ctx.globalCompositeOperation = 'lighter';
-            for (const b of this.tlGlow) {
+            for (const b of glowSet) {
                 if (!this.boxes.includes(b) || this.tlAlpha(b) < 1) continue;
                 const bx = left + (b.x/100)*fw, by = top + (b.y/100)*fh, r = 34 * pulse;
                 const g = ctx.createRadialGradient(bx, by, 2, bx, by, r);
@@ -10180,6 +10541,13 @@ class App_loop {
             this.ctx.arc(bx, by, 6, 0, Math.PI*2);
             this.ctx.fill();
             
+            // mutată din trackpad: linii de ghidare prin ea, ca să se vadă exact unde ajunge
+            if (this._padActive === b) {
+                ctx.save(); ctx.strokeStyle = 'rgba(251,191,36,0.55)'; ctx.setLineDash([5, 5]); ctx.lineWidth = 1;
+                ctx.beginPath(); ctx.moveTo(left, by); ctx.lineTo(left + fw, by); ctx.moveTo(bx, top); ctx.lineTo(bx, top + fh); ctx.stroke();
+                ctx.setLineDash([]); ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(bx, by, 18, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+            }
             // selectate de linia roșie (trag în acest moment): contur alb
             if (this.tlHit && this.tlHit.has(b) && ctx.globalAlpha === 1) {
                 ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5;
