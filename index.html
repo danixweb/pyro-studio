@@ -7091,6 +7091,19 @@ class App_project {
 
     initUI() {
         window.addEventListener('resize', () => this.resize());
+        // La rotirea telefonului, browserul anunță „resize” înainte să termine de așezat pagina:
+        // scena ar rămâne cu dimensiunile vechi (imagine turtită / întinsă). De aceea urmărim chiar
+        // mărimea scenei și mai verificăm o dată după ce rotirea s-a terminat.
+        const vpEl = document.getElementById('viewport');
+        let raf = 0;
+        const fit = () => {   // o singură dată pe cadru și doar dacă scena chiar și-a schimbat mărimea
+            if (raf) return;
+            raf = requestAnimationFrame(() => { raf = 0; if (vpEl.clientWidth !== this.w || vpEl.clientHeight !== this.h) this.resize(); });
+        };
+        if (window.ResizeObserver) new ResizeObserver(fit).observe(vpEl);
+        const late = () => [150, 400, 900].forEach(ms => setTimeout(fit, ms));
+        window.addEventListener('orientationchange', late);
+        if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', late);
 
         document.getElementById('addBtn').onclick = () => this.addBox();
         document.getElementById('newBtn').onclick = () => this.newProject();
@@ -7456,7 +7469,9 @@ class App_project {
             this.previewCanvas.width = Math.round(this.pw * this.dpr);
             this.previewCanvas.height = Math.round(this.ph * this.dpr);
         }
-        this.renderTimeline();
+        // cronologia se redesenează doar când se schimbă lățimea (la animația înălțimii nu e nevoie)
+        const tw = document.getElementById('timelineScrollArea').clientWidth;
+        if (tw !== this._rszTW) { this._rszTW = tw; this.renderTimeline(); }
     }
 }
 mixin(App, App_project);
