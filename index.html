@@ -477,6 +477,7 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 #lcard .lc-st button { width: 22px; height: 20px; border-radius: 6px; background: #1e293b; border: 0; padding: 0; font-size: 14px; line-height: 1; touch-action: none; flex: none; }
 #lcard .lc-st button:active { background: #1d4ed8; }
 #lcard .lc-foot { justify-content: space-between; }
+#lcard .lc-foot select { flex: 1 1 0; min-width: 0; }
 #lcard .lc-seg { display: flex; border: 1px solid #334155; border-radius: 8px; overflow: hidden; }
 #lcard .lc-seg button { width: 26px; height: 24px; background: rgba(15,23,42,0.9); border: 0; padding: 0; opacity: 0.55; }
 #lcard .lc-seg button.on { background: #1d4ed8; opacity: 1; }
@@ -743,6 +744,16 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
                                 <option value="high">⚡ Înalt – rachetă ușoară</option>
                                 <option value="mid">💨 Mediu</option>
                                 <option value="low">🔊 Grav – rachetă grea</option>
+                                <option value="whistle">🎶 Fluierat – bombă fluierătoare</option>
+                            </select>
+                        </div>
+
+                        <div class="control-group" id="burstSndGroup">
+                            <label class="control-label">Sunet explozie</label>
+                            <select id="burstSoundInput" class="control-input h-8 text-xs">
+                                <option value="auto">Automat (după tip și mărime)</option>
+                                <option value="pocnet">💥 Pocnitoare – pocnet + pocnete mărunte</option>
+                                <option value="bubuit">💣 Bubuitură – detunătură grea cu ecou</option>
                             </select>
                         </div>
 
@@ -1702,7 +1713,41 @@ class SoundEngine {
             }
         };
 
-        if (mode === 'high') {
+        if (mode === 'whistle') {
+            // Fluierat: tonul curat al bombei fluierătoare (~2.8 kHz, cu armonicele 2 și 3), care
+            // coboară întâi repede, apoi tot mai lin (bomba încetinește și se depărtează – Doppler),
+            // plus un suflu de aer înalt care se stinge înaintea tonului. Durata se potrivește
+            // oricărui zbor: forma e aceeași, doar partea liniștită de la final e mai lungă.
+            const f0 = (2850 - 450 * size) * v;
+            const k = Math.min(1, dur / 1.3);                     // zbor scurt: coboară mai puțin
+            const o = this.ctx.createOscillator();
+            if (!this._whWave) this._whWave = this.ctx.createPeriodicWave(new Float32Array([0, 0, 0, 0]), new Float32Array([0, 1, 0.17, 0.1]));
+            o.setPeriodicWave(this._whWave);
+            o.frequency.setValueAtTime(f0, tStart);
+            o.frequency.exponentialRampToValueAtTime(f0 * (1 - 0.14 * k), tStart + Math.min(dur, 0.7));
+            if (dur > 0.75) o.frequency.exponentialRampToValueAtTime(f0 * (1 - 0.14 * k) * (dur > 1.3 ? 0.86 : 0.93), tEnd);
+            // tremurul tonului (turbulența aerului prin fluier): vibrato mic, neregulat
+            for (const [fr, dp] of [[9.5 * v, 0.006], [5.3 / v, 0.004]]) {
+                const l = this.ctx.createOscillator(), lg = this.ctx.createGain();
+                l.frequency.value = fr; lg.gain.value = f0 * dp;
+                l.connect(lg); lg.connect(o.frequency); l.start(tStart); l.stop(tEnd + 0.05);
+            }
+            const g = this.ctx.createGain(); shape(g, 0.15 * L); flutter(g, 0.012 * L);
+            o.connect(g); g.connect(air);
+            o.start(tStart); o.stop(tEnd + 0.05);
+            // suflul de aer: larg și înalt, puternic la plecare, se stinge pe la 2/3 din zbor
+            const n = this.noise(tStart, dur + 0.05);
+            const fn = this.filter('bandpass', 6500 * v, 0.4);
+            fn.frequency.setValueAtTime(7000 * v, tStart);
+            fn.frequency.exponentialRampToValueAtTime(4500 * v, tEnd);
+            const gn = this.ctx.createGain(), pk = 0.6 * L;
+            gn.gain.setValueAtTime(0.0001, tStart);
+            gn.gain.exponentialRampToValueAtTime(pk, tStart + Math.min(0.1, dur * 0.2));
+            gn.gain.setValueAtTime(pk, tStart + dur * 0.45);
+            gn.gain.exponentialRampToValueAtTime(pk * 0.08, tStart + dur * 0.8);
+            gn.gain.exponentialRampToValueAtTime(0.0001, tEnd);
+            n.connect(fn); fn.connect(gn); gn.connect(air);
+        } else if (mode === 'high') {
             // Țiuitor: jet subțire și ascuțit, doar zgomot (fără ton/fluierat).
             // Două benzi înalte; coboară ușor pe măsură ce bomba se depărtează (Doppler).
             const n = this.noise(tStart, dur + 0.05);
@@ -1849,7 +1894,103 @@ class SoundEngine {
         return true;
     }
 
+    // --- EXPLOZII DE TIP PETARDĂ (alese pe artificie, la „Sunet explozie”) ---
+    // pocnet: pocnet sec urmat de o ploaie de pocnete mărunte tot mai rare și un vuiet jos
+    // bubuit: un mic pocnet, apoi detunătura dublă, foarte grea, cu ecou care se rostogolește
+    // Sunetul e calculat o singură dată (3 variante pentru fiecare), apoi doar redat, cu mici
+    // diferențe de viteză: o explozie costă cât o mostră înregistrată.
+    static fcRand(seed) { let x = seed * 9301 + 49297; return () => { x = (x * 233280 + 49297 * 7 + 1) % 2147483647; return x / 2147483647; }; }
+    fcBuffer(kind, variant) {
+        const key = kind + variant;
+        this._fc = this._fc || {};
+        if (this._fc[key]) return this._fc[key];
+        const sr = this.ctx.sampleRate, loud = kind === 'bubuit';
+        const len = Math.round(sr * (loud ? 2.6 : 2.4));
+        const out = new Float32Array(len);
+        const R = SoundEngine.fcRand(variant * 17 + (loud ? 5 : 1));
+        const nz = () => R() * 2 - 1;
+        // o detunătură: pocnet larg (foarte scurt), corp de zgomot jos și o bufnitură sinusoidală
+        const bang = (t0, gain, bodyHz, bodyTau, thumpHz, thumpTau, crack) => {
+            const i0 = Math.round(t0 * sr), n = Math.min(len - i0, Math.round(sr * (bodyTau * 7 + thumpTau * 5)));
+            const a = 1 - Math.exp(-2 * Math.PI * bodyHz / sr), a2 = 1 - Math.exp(-2 * Math.PI * bodyHz * 2.5 / sr);
+            let lp = 0, lp2 = 0, prev = 0, ph = 0;
+            for (let i = 0; i < n; i++) {
+                const t = i / sr, w = nz();
+                lp += a * (w - lp); lp2 += a2 * (lp - lp2);
+                const hp = w - prev; prev = w;
+                const atk = Math.min(1, t / 0.0008);
+                ph += 2 * Math.PI * thumpHz * (0.45 + 0.55 * Math.exp(-t / 0.06)) / sr;
+                out[i0 + i] += gain * atk * (
+                    crack * 0.8 * hp * Math.exp(-t / 0.006) +
+                    3.2 * lp2 * Math.exp(-t / bodyTau) +
+                    0.3 * Math.sin(ph) * Math.exp(-t / thumpTau));
+            }
+        };
+        // vuietul care urmează: zgomot jos, cu volum care „se rostogolește” neregulat
+        const rumble = (t0, gain, hz, rise, tau, dur) => {
+            const i0 = Math.round(t0 * sr), n = Math.min(len - i0, Math.round(sr * dur));
+            const a = 1 - Math.exp(-2 * Math.PI * hz / sr), am = 1 - Math.exp(-2 * Math.PI * 6 / sr);
+            let lp = 0, lp2 = 0, m = 0.5;
+            for (let i = 0; i < n; i++) {
+                const t = i / sr;
+                lp += a * (nz() - lp); lp2 += a * (lp - lp2);
+                m += am * (R() - m);                       // modulare lentă, aleatoare
+                const e = (1 - Math.exp(-t / rise)) * Math.exp(-t / tau);
+                out[i0 + i] += gain * 3.2 * lp2 * e * (0.45 + 1.1 * m);
+            }
+        };
+        if (!loud) {
+            bang(0.02, 1, 900, 0.06, 105, 0.12, 1.4);
+            rumble(0.03, 0.2, 320, 0.05, 0.85, 2.3);
+            // pocnetele mărunte: dese la început, tot mai rare și mai slabe
+            const k = 14 + Math.floor(R() * 7);
+            for (let j = 0; j < k; j++) {
+                const t = 0.12 + Math.min(1.35, -0.6 * Math.log(1 - R() * 0.9));
+                const g = (0.06 + 0.26 * R() * R()) * (1 - 0.4 * t / 1.5);
+                bang(t, g, 900 + 700 * R(), 0.015 + 0.02 * R(), 140 + 80 * R(), 0.03, 0.5);
+            }
+        } else {
+            bang(0.03, 0.1, 700, 0.02, 150, 0.04, 1.6);              // micul pocnet de dinainte
+            const t1 = 0.14 + 0.04 * R();
+            bang(t1, 1, 800, 0.08, 85, 0.18, 1.3);                   // detunătura...
+            bang(t1 + 0.012 + 0.01 * R(), 0.8, 650, 0.1, 75, 0.2, 1.0);   // ...dublă
+            rumble(t1 + 0.04, 0.24, 380, 0.08, 0.6, 2.4);
+            // ecoul de la clădiri / pădure: o detunătură înfundată, întinsă, după ~1.2 s
+            rumble(t1 + 1.05 + 0.2 * R(), 0.12, 1100, 0.12, 0.3, 1.0);
+            for (let j = 0, k = 4 + Math.floor(R() * 4); j < k; j++)
+                bang(t1 + 0.1 + 0.6 * R(), 0.05 + 0.08 * R(), 500 + 400 * R(), 0.03, 110, 0.06, 0.5);
+        }
+        // normalizare, cu o mică intrare și ieșire lină
+        let mx = 0; for (let i = 0; i < len; i++) mx = Math.max(mx, Math.abs(out[i]));
+        const k = mx > 0 ? 0.95 / mx : 1, fo = Math.round(sr * 0.25);
+        for (let i = 0; i < len; i++) out[i] *= k * (i > len - fo ? (len - i) / fo : 1);
+        const buf = this.ctx.createBuffer(1, len, sr);
+        buf.getChannelData(0).set(out);
+        return (this._fc[key] = buf);
+    }
+    playFirecracker(kind, delay = 0, opts = {}) {
+        const t = this.ctx.currentTime + Math.max(0, delay);
+        this._recentF = (this._recentF || []).filter(r => r > this.ctx.currentTime - 0.1);
+        const same = this._recentF.filter(r => Math.abs(r - t) < 0.025).length;
+        if (same >= 2) return;
+        this._recentF.push(t);
+        const size = Math.max(0, Math.min(1, opts.size ?? 0.2));
+        const dist = opts.distance ?? 450;
+        const buf = this.fcBuffer(kind, (Math.random() * 3) | 0);
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = (1.08 - 0.22 * size) * (0.95 + Math.random() * 0.1);   // bombă mare = mai grav
+        const g = this.ctx.createGain();
+        g.gain.value = (kind === 'bubuit' ? 1.5 : 1.2) * this.levelFor(dist) * (0.6 + 0.6 * size) * (same ? 1.25 : 1);
+        const air = this.airFilter(dist);
+        src.connect(g); g.connect(air);
+        this.route(air, opts.wet ?? (0.5 + 0.4 * size), opts.pan);
+        src.start(t);
+        this.track(t + buf.duration / src.playbackRate.value, 2);
+    }
+
     playExplosion(type, delay = 0, opts = {}) {
+        if (opts.burstSound === 'pocnet' || opts.burstSound === 'bubuit') { this.playFirecracker(opts.burstSound, delay, opts); return; }
         if (this.soundSet !== 'synth' && !opts.synth && this.playDemoExplosion(type, delay, opts)) return;
         const t = this.ctx.currentTime + delay;
         const dist = opts.distance ?? 450;
@@ -2012,6 +2153,7 @@ class PreviewSound {
     _p(name, args) { this.snd.withPreview(() => this.snd[name](...args)); }
     playLaunch(...a) { this._p('playLaunch', a); }
     playExplosion(...a) { this._p('playExplosion', a); }
+    playFirecracker(...a) { this._p('playFirecracker', a); }
     playSalute(...a) { this._p('playSalute', a); }
     playHiss(...a) { this._p('playHiss', a); }
     playPuff(...a) { this._p('playPuff', a); }
@@ -2625,8 +2767,13 @@ function cpBurst(s, x, y, z, list, ctx = {}) {
     if (!snd) return;
     const base = { distance: ctx.dist, pan: ctx.pan };
     const scale = 0.7 + 0.3 * Math.min(1, s.shellSize / 3);
-    const ok = snd.playSample('burst', ctx.delay, Object.assign({ scale }, base));
-    if (!ok) { snd.playExplosion(CP.FALLBACK[s.kind] || 'peony', ctx.delay, Object.assign({ size: s.shellSize / 5 }, base)); return; }
+    // explozie de tip petardă aleasă pe artificie: înlocuiește bubuitul înregistrat
+    if (ctx.burstSound === 'pocnet' || ctx.burstSound === 'bubuit') {
+        snd.playFirecracker(ctx.burstSound, ctx.delay, Object.assign({ size: ctx.size }, base));
+    } else {
+        const ok = snd.playSample('burst', ctx.delay, Object.assign({ scale }, base));
+        if (!ok) { snd.playExplosion(CP.FALLBACK[s.kind] || 'peony', ctx.delay, Object.assign({ size: s.shellSize / 5 }, base)); return; }
+    }
     const first = Math.min(...deaths) / 1000;
     if (s.crackle) snd.playSample('crackle', ctx.delay + first, base);
     if (s.crossette) snd.playSample('crackleSmall', ctx.delay + first, base);
@@ -2803,7 +2950,7 @@ class Rocket {
                                this.box.color, isHexColor(this.box.color2) ? this.box.color2 : this.box.color);
             const sp = sh.spreadSize / 96 * CP.K;
             cpBurst(sh, this.x, this.y, this.z, partsArray, {
-                main: true, snd: soundEngine,
+                main: true, snd: soundEngine, burstSound: this.box.burstSound, size: SoundEngine.sizeFromHeight(this.h),
                 delay: soundEngine ? soundEngine.delayFor(this.x, this.y, this.z) : 0,
                 dist: soundEngine ? soundEngine.distanceFor(this.x, this.y, this.z) : 450,
                 pan: soundEngine ? soundEngine.panFor(this.x, this.y, this.z) : 0,
@@ -2818,7 +2965,8 @@ class Rocket {
             soundEngine.playExplosion(this.box.type, soundEngine.delayFor(this.x, this.y, this.z), {
                 size: SoundEngine.sizeFromHeight(this.h),
                 distance: soundEngine.distanceFor(this.x, this.y, this.z),
-                pan: soundEngine.panFor(this.x, this.y, this.z)
+                pan: soundEngine.panFor(this.x, this.y, this.z),
+                burstSound: this.box.burstSound
             });
         }
         
@@ -3243,7 +3391,8 @@ class Box {
         this.fanId = 0;           // pachetele create împreună de „Evantai sincronizat” au același fanId
         this.color2 = '#ffd700';  // a doua culoare (Pistil, Color-change)
         this.riseEffect = 'none'; // none | comet | tiuitor (sunet de lansare țiuitor)
-        this.flightSound = 'auto'; // sunetul de zbor: auto | high (țiuitor) | mid | low (grav)
+        this.flightSound = 'auto'; // sunetul de zbor: auto | high (țiuitor) | mid | low (grav) | whistle (fluierat)
+        this.burstSound = 'auto';  // sunetul exploziei: auto (după tip) | pocnet (pocnitoare) | bubuit (bubuitură)
         this.colorRandom = false;  // culoare aleatoare la fiecare lovitură
         this.color2Random = false; // a doua culoare aleatoare la fiecare lovitură
         this.heightRandom = false; // pachet: fiecare lovitură la o înălțime aleatoare (50–100% din înălțimea aleasă)
@@ -3708,7 +3857,8 @@ function boxFromData(d, usedIds) {
     b.riseEffect = RISE_EFFECTS.includes(re) ? re : 'none';
     // v28–v29: „Ondulat” era mod de lansare; acum e efect de urcare
     if (d.angleMode === 'wavy' && b.riseEffect === 'none') b.riseEffect = 'ondulat';
-    b.flightSound = ['auto','high','mid','low'].includes(d.flightSound) ? d.flightSound : 'auto';
+    b.flightSound = ['auto','high','mid','low','whistle'].includes(d.flightSound) ? d.flightSound : 'auto';
+    b.burstSound = ['auto','pocnet','bubuit'].includes(d.burstSound) ? d.burstSound : 'auto';
     b.heightRandom = d.heightRandom === true;
     b.colorRandom = d.colorRandom === true;
     b.color2Random = d.color2Random === true;
@@ -7308,6 +7458,7 @@ class App_project {
         bind('color2Input', 'color2');
         bind('riseEffectInput', 'riseEffect');
         bind('flightSoundInput', 'flightSound');
+        bind('burstSoundInput', 'burstSound');
         bind('effectDurationInput', 'effectDuration', true);
         bind('groundSizeInput', 'groundSize', true);
 
@@ -7500,13 +7651,13 @@ class App_show_extras {
         const level = (t) => Math.max(0, Math.min(1.15, (E(t, step * 2) - p20) / Math.max(1e-6, p90 - p20)));
         const accent = (t) => { const a = E(t, 0.06), b = E(t - 0.2, 0.08); return a - b > 0.18 && a > p90 * 0.8; };
         const finaleT = dur - Math.min(22, Math.max(8, dur * 0.12));
-        const CALM = ['peony', 'dahlia', 'kamuro', 'cp_willow', 'cp_chrysanthemum', 'cp_horsetail'];
-        const MID = ['cp_chrysanthemum', 'pistil', 'colorchange', 'cp_palm', 'cp_ring', 'peony', 'cp_floral', 'double'];
-        const HIGH = ['multibreak', 'cp_crossette', 'glitter', 'brocade', 'cp_strobe', 'cp_crackle', 'double', 'cp_palm'];
+        const CALM = ['peony', 'dahlia', 'kamuro', 'cp_willow', 'cp_chrysanthemum', 'cp_horsetail', 'cp_ghost', 'cp_leaves'];
+        const MID = ['cp_chrysanthemum', 'pistil', 'colorchange', 'cp_palm', 'cp_ring', 'peony', 'cp_floral', 'double', 'saturn', 'cp_random'];
+        const HIGH = ['multibreak', 'cp_crossette', 'glitter', 'brocade', 'cp_strobe', 'cp_crackle', 'double', 'cp_palm', 'saturn', 'cp_random'];
         const SCHEMES = [['#ff2a2a', '#ffbf36'], ['#2f6bff', '#2fe0ff'], ['#22ff55', '#fff1a8'], ['#d94bff', '#ff4fb3'], ['#ff8a1f', '#ffffff'], ['#ffbf36', '#2f6bff'], ['#ff4fb3', '#2fe0ff']];
         const out = [], used = new Set(this.boxes.map(b => b.id));
         const mk = (t, o) => {
-            const lead = o.ground ? 0 : (o.type === 'roman' || o.type === 'fan_jet') ? 0.15 : shellRiseTime(o.h);
+            const lead = o.ground ? 0 : (o.type === 'roman' || o.type === 'fan_jet') ? 0.15 : shellRiseTime(o.h);   // bateria: și ea bombe
             const st = +(t - lead).toFixed(3);
             if (st < 0.2 || out.length >= 600) return null;
             let id = newId(); while (used.has(id)) id = newId(); used.add(id);
@@ -7518,6 +7669,10 @@ class App_show_extras {
             if (o.tilt) { b.tilt = o.tilt; b.angleMode = 'straight'; }
             if (o.fanId) b.fanId = o.fanId;
             if (o.comet) b.riseEffect = 'comet';
+            if (o.rise) b.riseEffect = o.rise;
+            if (o.fs) b.flightSound = o.fs;           // sunetul de zbor (ex. fluierat)
+            if (o.bs) b.burstSound = o.bs;            // sunetul exploziei (pocnitoare / bubuitură)
+            if (o.type === 'cake') { b.cakePattern = o.pat || 'sweep'; b.cakeStar = o.star || 'mix'; }
             out.push(b); return b;
         };
         let beats = 0, scheme = pick(SCHEMES), side = 1;
@@ -7542,14 +7697,27 @@ class App_show_extras {
             const type = acc && lv > 0.6 && rnd() < 0.5 ? 'salute' : pick(lv < 0.35 ? CALM : lv < 0.75 ? MID : HIGH);
             const h = lv < 0.35 ? 170 + rnd() * 120 : lv < 0.75 ? 130 + rnd() * 120 : 150 + rnd() * 170;
             const x = 50 + side * (8 + rnd() * 36), y = 25 + rnd() * 55;
-            mk(t, { type, c1, c2, h, x, y, comet: rnd() < 0.2 });
-            // în părțile puternice: perechi simetrice pe timpii tari
-            if ((lv > 0.75 && down) || fin) mk(t, { type, c1, c2, h, x: 100 - x, y, comet: false });
+            // sunetele: bombele mari și lente din părțile calme fluieră uneori la urcare; pe accentele
+            // tari, în loc de salut, uneori o bubuitură grea; în părțile vii, pocnitori și zbor înalt
+            const r1 = rnd(), r2 = rnd();
+            const fs = lv < 0.35 ? (r1 < 0.25 ? 'whistle' : null) : lv < 0.75 ? (r1 < 0.15 ? 'whistle' : null) : (r1 < 0.15 ? 'high' : r1 < 0.22 ? 'whistle' : null);
+            const bs = acc && lv > 0.6 ? (type === 'salute' ? (r2 < 0.4 ? 'bubuit' : null) : (r2 < 0.5 ? 'bubuit' : null))
+                     : lv >= 0.75 ? (r2 < 0.2 ? 'pocnet' : null) : lv < 0.35 ? (r2 < 0.12 ? 'bubuit' : null) : (r2 < 0.1 ? 'pocnet' : null);
+            const rr = rnd(), rise = fs === 'whistle' ? null : rr < 0.07 ? 'tiuitor' : rr < 0.13 && lv < 0.75 ? 'ondulat' : null;
+            mk(t, { type, c1, c2, h, x, y, comet: !rise && rnd() < 0.2, rise, fs, bs });
+            // în părțile puternice: perechi simetrice pe timpii tari (cu același sunet, ca o pereche)
+            if ((lv > 0.75 && down) || fin) mk(t, { type, c1, c2, h, x: 100 - x, y, comet: false, rise, fs, bs });
+            // vârfurile lungi: din când în când o baterie care mătură cerul pe 2 bătăi, sau o mină
+            if (down && lv > 0.8 && !fin && rnd() < 0.12 * dens)
+                mk(t, { type: 'cake', c1, c2, h: 70, count: 12, interval: +(step / 6).toFixed(3), x: 50 + (rnd() - 0.5) * 50, y: 10 + rnd() * 20,
+                        pat: pick(['sweep', 'zig', 'spiral']), star: pick(['mix', 'peony', 'cp_crackle', 'cp_strobe', 'cp_palm']) });
+            else if (lv > 0.7 && !down && rnd() < 0.06 * dens)
+                mk(t, { type: 'fan_jet', c1, c2, h: 100, x: 50 + (rnd() - 0.5) * 70, y: 8 + rnd() * 15 });
             // finalul: și pe jumătăți de bătaie
-            if (fin && rnd() < 0.7 * dens) mk(t + step / 2, { type: pick(HIGH), c1: c2, c2: c1, h: 140 + rnd() * 160, x: 50 + (rnd() - 0.5) * 80, y: 20 + rnd() * 60 });
+            if (fin && rnd() < 0.7 * dens) mk(t + step / 2, { type: pick(HIGH), c1: c2, c2: c1, h: 140 + rnd() * 160, x: 50 + (rnd() - 0.5) * 80, y: 20 + rnd() * 60, bs: rnd() < 0.25 ? 'pocnet' : null });
             // în părțile calme, din când în când un efect de sol sau o lumânare romană pe măsură
             if (down && lv < 0.45 && rnd() < 0.18 * dens)
-                mk(t, rnd() < 0.5 ? { type: pick(['fountain', 'niagara']), ground: true, edur: +(bar.step * 2).toFixed(1), c1, c2, h: 100, x: 50 + (rnd() - 0.5) * 70, y: 12 + rnd() * 20 }
+                mk(t, rnd() < 0.5 ? { type: pick(['fountain', 'niagara', 'wheel', 'bengal']), ground: true, edur: +(bar.step * 2).toFixed(1), c1, c2, h: 100, x: 50 + (rnd() - 0.5) * 70, y: 12 + rnd() * 20 }
                                   : { type: 'roman', c1, c2, h: 100, count: 4, interval: +step.toFixed(3), x: 50 + side * (20 + rnd() * 25), y: 15 + rnd() * 25 });
         }
         // ultima bătaie tare: un evantai mare care se deschide deodată, cu salute
@@ -7558,7 +7726,8 @@ class App_show_extras {
             const fanId = newId();
             App.fanLayout({ n: 9, open: 70, width: 220, shape: 'out', trig: 'sync', step: 0, color: '#ffbf36', rainbow: true, cx: 50, cy: 50 })
                 .forEach(q => mk(lastDown, { type: 'brocade', c1: q.color, c2: '#ffffff', h: 260, x: q.x, y: q.y, tilt: q.tilt, fanId }));
-            for (let i = 0; i < 5; i++) mk(lastDown + step * (0.5 + i * 0.25), { type: 'salute', c1: '#ffffff', c2: '#ffffff', h: 200 + i * 20, x: 20 + i * 15, y: 40 + rnd() * 20 });
+            // salutele de la final: alternativ salut și bubuitură grea, ultima e bubuitura
+            for (let i = 0; i < 5; i++) mk(lastDown + step * (0.5 + i * 0.25), { type: 'salute', c1: '#ffffff', c2: '#ffffff', h: 200 + i * 20, x: 20 + i * 15, y: 40 + rnd() * 20, bs: i % 2 || i === 4 ? 'bubuit' : null });
         }
         out.sort((a, b) => a.startTime - b.startTime);
         return { boxes: out, beats, bpm: Math.round(M.bpm), end: dur };
@@ -9213,7 +9382,10 @@ class App_lcard {
     <div class="lc-seg" id="lcMode" title="Cum pleacă loviturile pachetului"></div>
     <select id="lcFlight" title="Sunetul de zbor">
       <option value="auto">🔊 auto</option><option value="high">⚡ înalt</option>
-      <option value="mid">💨 mediu</option><option value="low">🔊 grav</option>
+      <option value="mid">💨 mediu</option><option value="low">🔊 grav</option><option value="whistle">🎶 fluierat</option>
+    </select>
+    <select id="lcBurst" title="Sunetul exploziei">
+      <option value="auto">💥 auto</option><option value="pocnet">💥 pocnitoare</option><option value="bubuit">💣 bubuitură</option>
     </select>
     <div class="lc-map" id="lcMap" title="Locul pe scenă: trage punctul (jos = aproape de spectatori)"><i></i></div>
   </div>
@@ -9273,6 +9445,7 @@ class App_lcard {
         $('lcMode').innerHTML = modes.map(([v, ic, t]) => `<button data-m="${v}" title="${t}">${ic}</button>`).join('');
         $('lcMode').querySelectorAll('button').forEach(btn => btn.onclick = () => this.lcSet('angleMode', btn.dataset.m));
         $('lcFlight').onchange = e => this.lcSet('flightSound', e.target.value);
+        $('lcBurst').onchange = e => this.lcSet('burstSound', e.target.value);
 
         // locul pe scenă: o hartă mică (sus = departe, jos = spectatorii)
         const map = $('lcMap');
@@ -9344,7 +9517,7 @@ class App_lcard {
         const b = this.lcSelect(); if (!b) return;
         const id = { type: 'typeInput', color: 'colorInput', color2: 'color2Input', height: 'heightInput', startTime: 'startTimeInput', count: 'countInput',
                      interval: 'intervalInput', effectDuration: 'effectDurationInput', groundSize: 'groundSizeInput',
-                     angleMode: 'angleModeInput', flightSound: 'flightSoundInput' }[prop];
+                     angleMode: 'angleModeInput', flightSound: 'flightSoundInput', burstSound: 'burstSoundInput' }[prop];
         const inp = document.getElementById(id);
         inp.value = prop === 'startTime' ? fmtTime(Math.max(0, v), true) : v;
         inp.dispatchEvent(new Event('input'));
@@ -9441,6 +9614,8 @@ class App_lcard {
         $('lcMode').querySelectorAll('button').forEach(x => x.classList.toggle('on', (b.angleMode || 'fan') === x.dataset.m));
         $('lcFlight').style.display = b.isShell ? '' : 'none';
         $('lcFlight').value = b.flightSound || 'auto';
+        $('lcBurst').style.display = b.isGround || b.type === 'roman' || b.type === 'fan_jet' ? 'none' : '';
+        $('lcBurst').value = b.burstSound || 'auto';
         const dot = $('lcMap').firstElementChild;
         dot.style.left = b.x + '%'; dot.style.top = (100 - b.y) + '%'; dot.style.background = b.colorRandom ? '#fff' : b.color;
     }
@@ -9660,6 +9835,7 @@ class App_editor {
             this.updateColorWizards();
             document.getElementById('riseEffectInput').value = b.riseEffect || 'none';
             document.getElementById('flightSoundInput').value = b.flightSound || 'auto';
+            document.getElementById('burstSoundInput').value = b.burstSound || 'auto';
             document.getElementById('effectDurationInput').value = b.effectDuration;
             document.getElementById('groundSizeInput').value = b.groundSize;
             document.getElementById('groundSizeVal').innerText = b.groundSize + 'm';
@@ -9746,6 +9922,7 @@ class App_editor {
         const g = b.isGround;
         ['riseGroup', 'angleGroup', 'shotsGroup', 'heightGroup'].forEach(id =>
             document.getElementById(id).classList.toggle('hidden', g));
+        document.getElementById('burstSndGroup').classList.toggle('hidden', g || b.type === 'roman' || b.type === 'fan_jet');
         document.getElementById('flightGroup').classList.toggle('hidden',
             g || b.type === 'roman' || b.type === 'fan_jet');
         document.getElementById('groundGroup').classList.toggle('hidden', !g);
